@@ -137,5 +137,6 @@
   "tailStatic": false,
   "closureQuality": "good",
   "closureGap": 3.103035826947954,
-  "note": "内置预设：酒红色丝绒长裙复古造型，120 帧 360° 均匀旋转。"
+  "note": "内置预设：酒红色丝绒长裙复古造型，120 帧 360° 均匀旋转。",
+  "preMatted": true
 }

@@ -1,4 +1,5 @@
 import type { MotionStats } from '../types/asset';
+import { computeBorderFloodFillMask } from './localMatting';
 import { createMotionStatsAccumulator } from './motionAnalyzer';
 import { startPerfMeasure, type PerfSpan } from './perfMetrics';
 import {
@@ -25,6 +26,33 @@ export interface ExtractFramesOptions {
   height?: number;
   quality?: number;
   blend?: boolean;
+  /** 预烘焙透明背景（仅在浏览器支持编码透明 WebP 时生效；iOS JPEG 回退时跳过） */
+  cutout?: boolean;
+  cutoutTolerance?: number;
+  cutoutFeather?: boolean;
+}
+
+function applyBorderCutoutToCanvas(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  tolerance: number,
+  feather: boolean
+): void {
+  const imgData = ctx.getImageData(0, 0, width, height);
+  const { alphaMask } = computeBorderFloodFillMask(
+    imgData.data,
+    width,
+    height,
+    tolerance,
+    undefined,
+    feather
+  );
+  const d = imgData.data;
+  for (let i = 0; i < alphaMask.length; i++) {
+    d[i * 4 + 3] = alphaMask[i];
+  }
+  ctx.putImageData(imgData, 0, 0);
 }
 
 export interface PreviewSnapshot {
@@ -170,6 +198,129 @@ export interface LoadVideoOptions {
   zeroStateNudgeMs?: number;
 }
 
+/**
+ * 嗅探视频容器魔数并补全正确的 `video/*` MIME 类型；
+ * 若服务器错误返回了 JSON / HTML 错误页则立即抛错，避免傻等首帧超时。
+ */
+export async function normalizeVideoBlob(blob: Blob): Promise<Blob> {
+  const existingType = (blob.type || '').toLowerCase();
+  let bytes: Uint8Array | null = null;
+  if (typeof blob.slice === 'function') {
+    try {
+      const head = await blob.slice(0, 16).arrayBuffer();
+      bytes = new Uint8Array(head);
+    } catch {
+      bytes = null;
+    }
+  }
+
+  if (bytes && bytes.length > 0 && !existingType.startsWith('video/') && blob.size < 256 * 1024) {
+    let ascii = '';
+    for (let i = 0; i < bytes.length; i++) {
+      ascii += String.fromCharCode(bytes[i]);
+    }
+    const trimmed = ascii.trimStart().toLowerCase();
+    if (
+      trimmed.startsWith('{') ||
+      trimmed.startsWith('[') ||
+      trimmed.startsWith('<!doctype') ||
+      trimmed.startsWith('<html') ||
+      trimmed.startsWith('<?xml')
+    ) {
+      throw new Error(
+        '下载到的内容不是有效视频文件（服务器可能返回了错误页面或 JSON），请重试或下载原链接检查。'
+      );
+    }
+  }
+
+  if (existingType.startsWith('video/')) {
+    return blob;
+  }
+
+  let detectedMime = 'video/mp4';
+  if (bytes) {
+    if (
+      bytes.length >= 12 &&
+      bytes[4] === 0x66 && // f
+      bytes[5] === 0x74 && // t
+      bytes[6] === 0x79 && // y
+      bytes[7] === 0x70    // p
+    ) {
+      const isQt =
+        bytes[8] === 0x71 && // q
+        bytes[9] === 0x74 && // t
+        bytes[10] === 0x20 &&
+        bytes[11] === 0x20;
+      detectedMime = isQt ? 'video/quicktime' : 'video/mp4';
+    } else if (
+      bytes.length >= 4 &&
+      bytes[0] === 0x1a &&
+      bytes[1] === 0x45 &&
+      bytes[2] === 0xdf &&
+      bytes[3] === 0xa3
+    ) {
+      detectedMime = 'video/webm';
+    } else if (
+      bytes.length >= 4 &&
+      bytes[0] === 0x4f && // O
+      bytes[1] === 0x67 && // g
+      bytes[2] === 0x67 && // g
+      bytes[3] === 0x53    // S
+    ) {
+      detectedMime = 'video/ogg';
+    }
+  }
+
+  return new Blob([blob], { type: detectedMime });
+}
+
+/**
+ * 若当前标签页处于后台（hidden），暂缓启动硬件解码与超时倒计时，
+ * 等用户切回前台后再继续，防止长时间视频生成期间切后台触发假超时。
+ */
+export function waitForPageVisible(
+  signal?: AbortSignal,
+  onWaiting?: () => void
+): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(createAbortError());
+  }
+  if (
+    typeof document === 'undefined' ||
+    document.visibilityState !== 'hidden' ||
+    typeof document.addEventListener !== 'function'
+  ) {
+    return Promise.resolve();
+  }
+
+  onWaiting?.();
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      document.removeEventListener('visibilitychange', onVis);
+      signal?.removeEventListener('abort', onAbort);
+    };
+    const onVis = () => {
+      if (settled || document.visibilityState === 'hidden') return;
+      settled = true;
+      cleanup();
+      resolve();
+    };
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(createAbortError());
+    };
+    document.addEventListener('visibilitychange', onVis);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    // Re-check in case visibility flipped synchronously before attaching listener
+    if (document.visibilityState !== 'hidden') {
+      onVis();
+    }
+  });
+}
+
 export async function loadVideoFromBlob(
   src: Blob,
   signal?: AbortSignal,
@@ -187,13 +338,23 @@ export async function loadVideoFromBlob(
     throw createAbortError();
   }
 
+  await waitForPageVisible(signal);
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+
+  const normalizedSrc = await normalizeVideoBlob(src);
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+
   const timeoutMs = opts?.timeoutMs ?? LOAD_VIDEO_TIMEOUT_MS;
   const nudgeDelayMs = opts?.nudgeDelayMs ?? 150;
   const seekFallbackMs = opts?.seekFallbackMs ?? 1200;
   const zeroStateNudgeMs =
     opts?.zeroStateNudgeMs ?? Math.min(2000, Math.max(50, Math.floor(timeoutMs / 3)));
 
-  const url = URL.createObjectURL(src);
+  const url = URL.createObjectURL(normalizedSrc);
   const video = document.createElement('video');
   video.muted = true;
   try {
@@ -617,8 +778,16 @@ class FrameEncodePipeline {
   private encodeSpan: PerfSpan | null = null;
   private generation = 0;
 
-  constructor(w: number, h: number, mime: FrameEncodeMime, quality: number) {
-    this.slots = Array.from({ length: MAX_ENCODE_CONCURRENCY }, () => makeCanvas(w, h, false));
+  constructor(
+    w: number,
+    h: number,
+    mime: FrameEncodeMime,
+    quality: number,
+    willReadFrequently = false
+  ) {
+    this.slots = Array.from({ length: MAX_ENCODE_CONCURRENCY }, () =>
+      makeCanvas(w, h, willReadFrequently)
+    );
     this.freeSlots = [...this.slots];
     this.mime = mime;
     this.quality = quality;
@@ -767,6 +936,7 @@ export async function extractResampledFrames(
   width: number;
   height: number;
   mimeType: string;
+  preMatted: boolean;
 }> {
   const extractPerfSpan = startPerfMeasure('mawari:frame-extract');
   const loaded = await loadVideoFromBlob(videoBlob, signal);
@@ -777,16 +947,32 @@ export async function extractResampledFrames(
   const quality = opts.quality ?? 0.8;
   const blend = Boolean(opts.blend);
   const detectedMime = detectFrameEncodeFormat();
+  const wantsCutout = Boolean(opts.cutout);
+  const canBakeAlpha = wantsCutout && detectedMime === 'image/webp';
+  const cutoutTolerance = opts.cutoutTolerance ?? 14;
+  const cutoutFeather = opts.cutoutFeather ?? true;
   const totalTargets = frameFloats.length;
 
   if (totalTargets === 0) {
     releaseLoadedVideo(video, url);
     extractPerfSpan.finish({ frames: 0, format: detectedMime, bytes: 0 });
-    return { frames: [], width: targetW, height: targetH, mimeType: detectedMime };
+    return {
+      frames: [],
+      width: targetW,
+      height: targetH,
+      mimeType: detectedMime,
+      preMatted: false,
+    };
   }
 
   const maxIdx = Math.max(0, Math.round(duration * fps) - 1);
-  const pipeline = new FrameEncodePipeline(targetW, targetH, detectedMime, quality);
+  const pipeline = new FrameEncodePipeline(
+    targetW,
+    targetH,
+    detectedMime,
+    quality,
+    canBakeAlpha
+  );
   let prevDecodeSlot: CanvasSlot | null = null;
   let currDecodeSlot: CanvasSlot | null = null;
 
@@ -828,6 +1014,9 @@ export async function extractResampledFrames(
           const slot = pipeline.tryAcquireSlot();
           if (slot) {
             slot.ctx.drawImage(vid as CanvasImageSource, 0, 0, targetW, targetH);
+            if (canBakeAlpha) {
+              applyBorderCutoutToCanvas(slot.ctx, targetW, targetH, cutoutTolerance, cutoutFeather);
+            }
             pipeline.submit(slot, hit.indices, recordEncoded);
             return;
           }
@@ -837,6 +1026,15 @@ export async function extractResampledFrames(
             const freeSlot = await pipeline.acquireSlot(signal);
             if (signal?.aborted) throw createAbortError();
             freeSlot.ctx.drawImage(vid as CanvasImageSource, 0, 0, targetW, targetH);
+            if (canBakeAlpha) {
+              applyBorderCutoutToCanvas(
+                freeSlot.ctx,
+                targetW,
+                targetH,
+                cutoutTolerance,
+                cutoutFeather
+              );
+            }
             pipeline.submit(freeSlot, hit.indices, recordEncoded);
             if (!isFinalHit) {
               try {
@@ -871,6 +1069,9 @@ export async function extractResampledFrames(
           await videoDecodeHooks.seekTo(video, seekTime, signal);
           const slot = await pipeline.acquireSlot(signal);
           slot.ctx.drawImage(video as CanvasImageSource, 0, 0, targetW, targetH);
+          if (canBakeAlpha) {
+            applyBorderCutoutToCanvas(slot.ctx, targetW, targetH, cutoutTolerance, cutoutFeather);
+          }
           pipeline.submit(slot, missingByFrame.get(nearest)!, recordEncoded);
         }
       }
@@ -902,6 +1103,9 @@ export async function extractResampledFrames(
           await videoDecodeHooks.seekTo(video, seekTime, signal);
           const slot = await pipeline.acquireSlot(signal);
           slot.ctx.drawImage(video as CanvasImageSource, 0, 0, targetW, targetH);
+          if (canBakeAlpha) {
+            applyBorderCutoutToCanvas(slot.ctx, targetW, targetH, cutoutTolerance, cutoutFeather);
+          }
           pipeline.submit(slot, step.indices, recordEncoded);
         }
         await pipeline.flush(totalTargets, () =>
@@ -1022,6 +1226,15 @@ export async function extractResampledFrames(
           } else {
             encSlot.ctx.drawImage(currDecodeSlot!.canvas, 0, 0, targetW, targetH);
           }
+          if (canBakeAlpha) {
+            applyBorderCutoutToCanvas(
+              encSlot.ctx,
+              targetW,
+              targetH,
+              cutoutTolerance,
+              cutoutFeather
+            );
+          }
         };
 
         const finalizeDecodeSlots = () => {
@@ -1135,13 +1348,14 @@ export async function extractResampledFrames(
   }
 
   const mimeType = frames[0]?.type || pipeline.getMime();
+  const preMatted = canBakeAlpha && mimeType === 'image/webp';
   const totalBytes = frames.reduce((sum, b) => sum + (b?.size || 0), 0);
   extractPerfSpan.finish({
     frames: frames.length,
     format: mimeType,
     bytes: totalBytes,
-    extra: { mode, blend },
+    extra: { mode, blend, preMatted },
   });
 
-  return { frames, width: targetW, height: targetH, mimeType };
+  return { frames, width: targetW, height: targetH, mimeType, preMatted };
 }

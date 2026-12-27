@@ -20,7 +20,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pseudo3d_core import (  # noqa: E402
-    decode_gray_thumbs, decode_rgb, detect_loop, motion_resample,
+    decode_gray_thumbs, decode_rgb, detect_loop, matting_rgba_frame, motion_resample,
     probe_video, render_frames, require_ffmpeg, save_webp_frames,
 )
 
@@ -36,6 +36,8 @@ def main() -> None:
     ap.add_argument("--start", type=int, default=None, help="手动指定循环起点帧号")
     ap.add_argument("--end", type=int, default=None, help="手动指定循环终点帧号")
     ap.add_argument("--blend", action="store_true", help="亚帧线性混合（默认取最近原始帧）")
+    ap.add_argument("--cutout", action="store_true", help="预烘焙透明通道（边缘连通智能去背）")
+    ap.add_argument("--cutout-tolerance", type=int, default=14, help="去背容差（默认 14）")
     args = ap.parse_args()
 
     require_ffmpeg()
@@ -55,14 +57,18 @@ def main() -> None:
 
     rgb = decode_rgb(args.video, args.width, height)
     frames = render_frames(rgb, ff, blend=args.blend)
+    if args.cutout:
+        frames = [matting_rgba_frame(f, tolerance=args.cutout_tolerance, feather=True) for f in frames]
     paths = save_webp_frames(frames, args.out_dir, args.quality)
     total = sum(os.path.getsize(p) for p in paths)
     with open(os.path.join(args.out_dir, "frames_meta.json"), "w", encoding="utf-8") as f:
         json.dump({"video": os.path.abspath(args.video), "start": a.start_idx, "end": a.end_idx,
                    "frames": args.frames, "width": args.width, "height": height,
                    "quality": args.quality, "blend": args.blend,
+                   "preMatted": bool(args.cutout),
+                   "cutoutTolerance": args.cutout_tolerance if args.cutout else None,
                    "source_frame_floats": [round(float(x), 3) for x in ff]}, f, ensure_ascii=False, indent=2)
-    print(f"已保存 {len(paths)} 帧 WebP（{args.width}x{height}, q={args.quality}"
+    print(f"已保存 {len(paths)} 帧{'透明 RGBA ' if args.cutout else ' '}WebP（{args.width}x{height}, q={args.quality}"
           f"{', 混合' if args.blend else ''}）到 {args.out_dir}，"
           f"共 {total / 1024 / 1024:.2f} MB（base64 后约 {total * 4 / 3 / 1024 / 1024:.2f} MB）")
 

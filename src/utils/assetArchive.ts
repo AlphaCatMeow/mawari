@@ -46,6 +46,9 @@ export async function exportAssetBundleZip(asset: CharacterAsset): Promise<void>
     tailStatic: asset.tailStatic,
     closureGap: asset.closureGap,
     closureQuality: asset.closureQuality,
+    preMatted: asset.preMatted,
+    cutoutEnabled: asset.cutoutEnabled,
+    cutoutTolerance: asset.cutoutTolerance,
     createdAt: asset.createdAt,
   };
 
@@ -174,6 +177,9 @@ async function importSingleFolder(
     tailStatic: meta?.tailStatic,
     closureGap: meta?.closureGap,
     closureQuality: meta?.closureQuality || 'good',
+    preMatted: meta?.preMatted,
+    cutoutEnabled: meta?.cutoutEnabled,
+    cutoutTolerance: meta?.cutoutTolerance,
   });
 }
 

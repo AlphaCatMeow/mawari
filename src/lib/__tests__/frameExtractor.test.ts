@@ -6,7 +6,9 @@ import {
   extractResampledFrames,
   loadVideoFromBlob,
   mapFrameEncodeQuality,
+  normalizeVideoBlob,
   videoDecodeHooks,
+  waitForPageVisible,
 } from '../frameExtractor';
 import { orderTurntableFrames } from '../motionAnalyzer';
 import { isPerfLoggingEnabled, startPerfMeasure } from '../perfMetrics';
@@ -788,6 +790,74 @@ describe('analyzeVideoMotion', () => {
   });
 });
 
+describe('extractResampledFrames pre-baked cutout', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('bakes border-connected alpha onto WebP frames when cutout=true on WebP-capable browsers', async () => {
+    const env = setupMockBrowserDom({
+      webpDataUrlSupported: true,
+      videoDuration: 0.5,
+      hasRvfc: true,
+    });
+
+    const res = await extractResampledFrames(new Blob(['mp4']), 24, [0, 3], {
+      width: 64,
+      height: 64,
+      quality: 0.8,
+      cutout: true,
+      cutoutTolerance: 14,
+    });
+
+    expect(res.mimeType).toBe('image/webp');
+    expect(res.preMatted).toBe(true);
+    const encodeCanvases = env.canvases.filter((c) => c.toBlobSpy.mock.calls.length > 0);
+    expect(encodeCanvases.length).toBeGreaterThanOrEqual(1);
+    const totalGetImageData = env.canvases.reduce(
+      (sum, c) => sum + c.getImageDataSpy.mock.calls.length,
+      0
+    );
+    expect(totalGetImageData).toBe(2);
+    expect(
+      encodeCanvases.every((c) =>
+        c.getContextCalls.some(([, ctxOpts]) => ctxOpts?.willReadFrequently === true)
+      )
+    ).toBe(true);
+  });
+
+  it('skips alpha baking and keeps preMatted=false on iOS Safari JPEG fallback', async () => {
+    const env = setupMockBrowserDom({
+      webpDataUrlSupported: false,
+      videoDuration: 0.5,
+      hasRvfc: true,
+    });
+
+    const res = await extractResampledFrames(new Blob(['mp4']), 24, [0, 3], {
+      width: 64,
+      height: 64,
+      quality: 0.8,
+      cutout: true,
+      cutoutTolerance: 14,
+    });
+
+    expect(res.mimeType).toBe('image/jpeg');
+    expect(res.preMatted).toBe(false);
+    const totalGetImageData = env.canvases.reduce(
+      (sum, c) => sum + c.getImageDataSpy.mock.calls.length,
+      0
+    );
+    expect(totalGetImageData).toBe(0);
+    const encodeCanvases = env.canvases.filter((c) => c.toBlobSpy.mock.calls.length > 0);
+    expect(
+      encodeCanvases.every((c) =>
+        c.getContextCalls.every(([, ctxOpts]) => !ctxOpts?.willReadFrequently)
+      )
+    ).toBe(true);
+  });
+});
+
 describe('perfMetrics', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -826,5 +896,108 @@ describe('perfMetrics', () => {
         bytes: 5_000_000,
       })
     );
+  });
+});
+
+describe('normalizeVideoBlob & waitForPageVisible', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('sniffs MP4 ftyp and WebM EBML headers and wraps octet-stream/empty-type blobs', async () => {
+    // ftyp box: [size(4), 'ftyp', 'isom', ...]
+    const mp4Bytes = new Uint8Array([
+      0x00, 0x00, 0x00, 0x18,
+      0x66, 0x74, 0x79, 0x70, // ftyp
+      0x69, 0x73, 0x6f, 0x6d, // isom
+      0x00, 0x00, 0x02, 0x00,
+    ]);
+    const octetMp4 = new Blob([mp4Bytes], { type: 'application/octet-stream' });
+    const normMp4 = await normalizeVideoBlob(octetMp4);
+    expect(normMp4.type).toBe('video/mp4');
+    expect(normMp4.size).toBe(octetMp4.size);
+
+    const webmBytes = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81]);
+    const emptyWebm = new Blob([webmBytes], { type: '' });
+    const normWebm = await normalizeVideoBlob(emptyWebm);
+    expect(normWebm.type).toBe('video/webm');
+
+    const alreadyMp4 = new Blob([mp4Bytes], { type: 'video/mp4' });
+    expect(await normalizeVideoBlob(alreadyMp4)).toBe(alreadyMp4);
+  });
+
+  it('rejects JSON/HTML error payloads returned in place of video', async () => {
+    const jsonErr = new Blob([JSON.stringify({ error: 'expired' })], {
+      type: 'application/octet-stream',
+    });
+    await expect(normalizeVideoBlob(jsonErr)).rejects.toThrow(/不是有效视频文件/);
+
+    const htmlErr = new Blob(['<!DOCTYPE html><html><body>502</body></html>'], {
+      type: '',
+    });
+    await expect(normalizeVideoBlob(htmlErr)).rejects.toThrow(/不是有效视频文件/);
+  });
+
+  it('pauses loadVideoFromBlob while document is hidden and resumes when visible without timing out', async () => {
+    const env = setupMockBrowserDom({ loadEvent: 'loadeddata', videoDuration: 2 });
+    const visListeners = new Set<() => void>();
+    let visState: DocumentVisibilityState = 'hidden';
+    const docMock: any = (globalThis as any).document;
+    Object.defineProperty(docMock, 'visibilityState', {
+      configurable: true,
+      get: () => visState,
+    });
+    docMock.addEventListener = (type: string, fn: () => void) => {
+      if (type === 'visibilitychange') visListeners.add(fn);
+    };
+    docMock.removeEventListener = (type: string, fn: () => void) => {
+      if (type === 'visibilitychange') visListeners.delete(fn);
+    };
+
+    const waitingSpy = vi.fn();
+    const waitPromise = waitForPageVisible(undefined, waitingSpy);
+    expect(waitingSpy).toHaveBeenCalledTimes(1);
+
+    const loadPromise = loadVideoFromBlob(new Blob(['mp4'], { type: 'video/mp4' }), undefined, {
+      timeoutMs: 40,
+    });
+
+    // Stay hidden past timeoutMs -> MUST NOT time out or even create <video> yet
+    await new Promise((r) => setTimeout(r, 80));
+    expect(env.videos).toHaveLength(0);
+
+    // Switch back to visible -> both waitForPageVisible and loadVideoFromBlob complete cleanly
+    visState = 'visible';
+    for (const fn of Array.from(visListeners)) fn();
+
+    await expect(waitPromise).resolves.toBeUndefined();
+    const loaded = await loadPromise;
+    expect(loaded.duration).toBe(2);
+    expect(env.videos).toHaveLength(1);
+    expect(visListeners.size).toBe(0);
+  });
+
+  it('aborts waitForPageVisible cleanly with AbortError when cancelled while hidden', async () => {
+    setupMockBrowserDom({ loadEvent: 'loadeddata', videoDuration: 2 });
+    const visListeners = new Set<() => void>();
+    const docMock: any = (globalThis as any).document;
+    Object.defineProperty(docMock, 'visibilityState', {
+      configurable: true,
+      get: () => 'hidden',
+    });
+    docMock.addEventListener = (type: string, fn: () => void) => {
+      if (type === 'visibilitychange') visListeners.add(fn);
+    };
+    docMock.removeEventListener = (type: string, fn: () => void) => {
+      if (type === 'visibilitychange') visListeners.delete(fn);
+    };
+
+    const ac = new AbortController();
+    const p = waitForPageVisible(ac.signal);
+    expect(visListeners.size).toBe(1);
+    ac.abort();
+    await expect(p).rejects.toMatchObject({ name: 'AbortError' });
+    expect(visListeners.size).toBe(0);
   });
 });

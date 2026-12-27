@@ -13,7 +13,11 @@ import {
   buildTextToPortraitPrompt,
 } from '../lib/prompts';
 import { detectLoop, motionResample, orderTurntableFrames } from '../lib/motionAnalyzer';
-import { analyzeVideoMotion, extractResampledFrames } from '../lib/frameExtractor';
+import {
+  analyzeVideoMotion,
+  extractResampledFrames,
+  waitForPageVisible,
+} from '../lib/frameExtractor';
 import { createAbortError } from '../lib/videoFramePump';
 import {
   flattenPortraitToPureWhite,
@@ -211,6 +215,8 @@ class BackgroundTaskQueue {
           targetFrames: 120,
           webpQuality: 0.8,
           blendSubframes: false,
+          extractCutoutEnabled: true,
+          extractCutoutTolerance: 14,
         });
       }
       if (list.length > 0) this.emit();
@@ -392,6 +398,8 @@ class BackgroundTaskQueue {
       targetFrames: 120,
       webpQuality: 0.8,
       blendSubframes: false,
+      extractCutoutEnabled: true,
+      extractCutoutTolerance: 14,
       reverseSpin: false,
       ...input,
       name: input.name.trim() || `新角色 ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`,
@@ -934,6 +942,15 @@ class BackgroundTaskQueue {
     });
 
     try {
+      await waitForPageVisible(signal, () => {
+        if (signal.aborted || !this.tasks.has(taskId)) return;
+        this.patchTask(taskId, {
+          statusText: '视频已下载，切回页面后自动开始分析...',
+        });
+      });
+      if (signal.aborted || !this.tasks.has(taskId)) return;
+      this.patchTask(taskId, { statusText: '正在扫描视频运动...' });
+
       const res = await this.withVideoDecoderLock(
         taskId,
         () =>
@@ -976,6 +993,18 @@ class BackgroundTaskQueue {
         error: err?.message || '分析视频失败',
       });
     }
+  }
+
+  retryAnalysis(taskId: string) {
+    const task = this.tasks.get(taskId);
+    if (!task || !task.videoBlob) return;
+    const ctrl = this.resetController(taskId);
+    void this.runAnalysisForTask(
+      taskId,
+      task.videoBlob,
+      task.videoName || `${task.name || 'video'}_360.mp4`,
+      ctrl.signal
+    );
   }
 
   startVideoImportTask(
@@ -1041,6 +1070,17 @@ class BackgroundTaskQueue {
 
     (async () => {
       try {
+        await waitForPageVisible(ctrl.signal, () => {
+          if (ctrl.signal.aborted || !this.tasks.has(taskId)) return;
+          this.patchTask(taskId, {
+            statusText: '切回页面后自动继续抽帧...',
+          });
+        });
+        if (ctrl.signal.aborted || !this.tasks.has(taskId)) return;
+        this.patchTask(taskId, {
+          statusText: `正在抽取 ${snapshotTask.targetFrames} 帧...`,
+        });
+
         const rawFrameFloats = motionResample(
           snapshotTask.motionStats!,
           loopInfo.start,
@@ -1062,6 +1102,8 @@ class BackgroundTaskQueue {
                 width: 540,
                 quality: snapshotTask.webpQuality,
                 blend: snapshotTask.blendSubframes,
+                cutout: snapshotTask.extractCutoutEnabled,
+                cutoutTolerance: snapshotTask.extractCutoutTolerance,
               },
               (ratio) => {
                 if (ctrl.signal.aborted || !this.tasks.has(taskId)) return;
@@ -1095,6 +1137,9 @@ class BackgroundTaskQueue {
           tailStatic: loopInfo.tailStatic,
           closureGap: loopInfo.closureGap,
           closureQuality: loopInfo.closureQuality,
+          preMatted: extracted.preMatted,
+          cutoutEnabled: snapshotTask.extractCutoutEnabled,
+          cutoutTolerance: snapshotTask.extractCutoutTolerance,
         });
 
         this.removeTaskCleanup(taskId);

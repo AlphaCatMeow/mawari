@@ -102,6 +102,7 @@ interface PresetManifest {
   tailStatic: boolean;
   closureQuality: CharacterAsset['closureQuality'];
   closureGap: number;
+  preMatted?: boolean;
   note: string;
 }
 
@@ -155,6 +156,7 @@ export const BUILTIN_ASSET_METAS: CharacterAssetMeta[] = [
     closureGap: 0.6650694608688354,
     closureQuality: 'good',
     hasVideo: false,
+    preMatted: true,
     createdAt: 1766505000000,
     updatedAt: 1766505000000,
   },
@@ -178,6 +180,7 @@ export const BUILTIN_ASSET_METAS: CharacterAssetMeta[] = [
     closureGap: 1.819355859822697,
     closureQuality: 'good',
     hasVideo: false,
+    preMatted: true,
     createdAt: 1766504000000,
     updatedAt: 1766504000000,
   },
@@ -201,6 +204,7 @@ export const BUILTIN_ASSET_METAS: CharacterAssetMeta[] = [
     closureGap: 2.765400418672297,
     closureQuality: 'good',
     hasVideo: false,
+    preMatted: true,
     createdAt: 1766503000000,
     updatedAt: 1766503000000,
   },
@@ -224,6 +228,7 @@ export const BUILTIN_ASSET_METAS: CharacterAssetMeta[] = [
     closureGap: 1.7973387649324206,
     closureQuality: 'good',
     hasVideo: false,
+    preMatted: true,
     createdAt: 1766502000000,
     updatedAt: 1766502000000,
   },
@@ -247,6 +252,7 @@ export const BUILTIN_ASSET_METAS: CharacterAssetMeta[] = [
     closureGap: 3.103035826947954,
     closureQuality: 'good',
     hasVideo: false,
+    preMatted: true,
     createdAt: 1766501000000,
     updatedAt: 1766501000000,
   },
@@ -270,6 +276,7 @@ export const BUILTIN_ASSET_METAS: CharacterAssetMeta[] = [
     closureGap: 0.12,
     closureQuality: 'good',
     hasVideo: true,
+    preMatted: true,
     createdAt: 1766500000000,
     updatedAt: 1766500000000,
   },
@@ -293,6 +300,7 @@ export const BUILTIN_ASSET_METAS: CharacterAssetMeta[] = [
     closureGap: 0.18,
     closureQuality: 'good',
     hasVideo: true,
+    preMatted: true,
     createdAt: 1766499000000,
     updatedAt: 1766499000000,
   },
@@ -330,6 +338,7 @@ export async function loadBuiltinPreset(idOrSlug: string): Promise<CharacterAsse
     tailStatic: manifest.tailStatic,
     closureGap: manifest.closureGap,
     closureQuality: manifest.closureQuality,
+    preMatted: manifest.preMatted ?? baseMeta.preMatted,
     note: manifest.note,
   };
   cachedManifests.set(slug, asset);

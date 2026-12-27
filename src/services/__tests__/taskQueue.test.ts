@@ -156,4 +156,36 @@ describe('BackgroundTaskQueue', () => {
       (globalThis as any).sessionStorage = prevSessionStorage;
     }
   });
+
+  it('retryAnalysis transitions a failed task with videoBlob back to analyzing_video', () => {
+    const spy = vi
+      .spyOn(taskQueue as any, 'runAnalysisForTask')
+      .mockImplementation(() => Promise.resolve());
+    try {
+      const videoBlob = new Blob([new Uint8Array(2048)], { type: 'video/mp4' });
+      taskQueue.createBaseTask({
+        id: 't-retry-analysis',
+        name: '重试分析测试',
+        step: 3,
+        phase: 'failed',
+        videoBlob,
+        videoName: 'retry_360.mp4',
+      });
+
+      taskQueue.retryAnalysis('t-retry-analysis');
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledWith(
+        't-retry-analysis',
+        videoBlob,
+        'retry_360.mp4',
+        expect.any(AbortSignal)
+      );
+
+      // Should no-op when task has no videoBlob
+      taskQueue.retryAnalysis('non-existent-task');
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

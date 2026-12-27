@@ -9,7 +9,6 @@ import {
   FolderArchive,
   Pencil,
   RotateCcw,
-  Scissors,
   Sparkles,
   Star,
   Trash2,
@@ -215,89 +214,37 @@ export const StageInspectorRail: React.FC<StageInspectorRailProps> = ({
           </div>
 
           {/* Toggles */}
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="space-y-1.5">
             <button
               type="button"
               onClick={() => onSettingsChange({ pedestalEnabled: !settings.pedestalEnabled })}
-              className={`flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl border text-[10.5px] font-bold transition cursor-pointer ${
+              className={`w-full flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl border text-[11px] font-bold transition cursor-pointer ${
                 settings.pedestalEnabled
                   ? 'border-[#1A7F74] bg-[#E5F4F1] text-[#1A7F74]'
                   : 'border-[#E5E0D6] bg-[#FAF8F4] text-[#6D675F]'
               }`}
             >
-              <Disc3 className="w-3.5 h-3.5" />
-              {t('inspector.pedestal')}
+              <Disc3 className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('inspector.pedestal')}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => onSettingsChange({ cutoutEnabled: !settings.cutoutEnabled })}
-              className={`flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl border text-[10.5px] font-bold transition cursor-pointer ${
-                settings.cutoutEnabled
-                  ? 'border-[#1A7F74] bg-[#E5F4F1] text-[#1A7F74]'
-                  : 'border-[#E5E0D6] bg-[#FAF8F4] text-[#6D675F]'
-              }`}
-            >
-              <Scissors className="w-3.5 h-3.5" />
-              {t('inspector.cutout')}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                onSettingsChange({ acrylicCaseEnabled: !settings.acrylicCaseEnabled })
-              }
-              className={`flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-xl border text-[10.5px] font-bold transition cursor-pointer ${
-                settings.acrylicCaseEnabled
-                  ? 'border-[#1A7F74] bg-[#E5F4F1] text-[#1A7F74]'
-                  : 'border-[#E5E0D6] bg-[#FAF8F4] text-[#6D675F]'
-              }`}
-            >
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="4" y="3" width="16" height="18" rx="2" />
-                <line x1="4" y1="8" x2="20" y2="8" />
-              </svg>
-              {t('inspector.acrylicCase')}
-            </button>
-          </div>
 
-          {onToggleInvertSpin && (
-            <button
-              type="button"
-              onClick={onToggleInvertSpin}
-              className={`w-full h-8 px-2.5 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                asset.invertSpin
-                  ? 'border-[#1A7F74] bg-[#E5F4F1] text-[#1A7F74]'
-                  : 'border-[#E5E0D6] bg-[#FAF8F4] text-[#5D5851] hover:border-[#1A7F74]/50 hover:text-[#1E2B4F]'
-              }`}
-            >
-              <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
-              <span>{asset.invertSpin ? t('inspector.invertSpinActive') : t('inspector.invertSpin')}</span>
-            </button>
-          )}
-
-          {settings.cutoutEnabled && (
-            <div className="space-y-1.5 pt-1 border-t border-[#F0ECE3]">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold text-[#5D5851]">{t('inspector.cutoutTolerance')}</span>
-                <span className="font-mono-num text-[#1A7F74] font-bold">
-                  {settings.cutoutTolerance}
+            {onToggleInvertSpin && (
+              <button
+                type="button"
+                onClick={onToggleInvertSpin}
+                className={`w-full h-8 px-2.5 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  asset.invertSpin
+                    ? 'border-[#1A7F74] bg-[#E5F4F1] text-[#1A7F74]'
+                    : 'border-[#E5E0D6] bg-[#FAF8F4] text-[#5D5851] hover:border-[#1A7F74]/50 hover:text-[#1E2B4F]'
+                }`}
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {asset.invertSpin ? t('inspector.invertSpinActive') : t('inspector.invertSpin')}
                 </span>
-              </div>
-              <input
-                type="range"
-                className="studio-slider studio-slider-warm"
-                min={5}
-                max={48}
-                step={1}
-                value={settings.cutoutTolerance}
-                onChange={(e) =>
-                  onSettingsChange({ cutoutTolerance: Number(e.target.value) })
-                }
-              />
-              <p className="text-[10px] text-[#8C867D] leading-snug">
-                {t('inspector.cutoutTip')}
-              </p>
-            </div>
-          )}
+              </button>
+            )}
+          </div>
 
           {/* Camera Shot, Zoom & Vertical Pan */}
           <div className="space-y-3 pt-1 border-t border-[#F0ECE3]">

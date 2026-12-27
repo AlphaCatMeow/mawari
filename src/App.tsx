@@ -54,9 +54,6 @@ import { useI18n } from './i18n';
 const DEFAULT_STAGE_SETTINGS: StageSettings = {
   theme: 'paper',
   pedestalEnabled: true,
-  cutoutEnabled: true,
-  cutoutTolerance: 14,
-  acrylicCaseEnabled: false,
   interpEnabled: false,
   autoRotate: false,
   speed: 1,
@@ -152,21 +149,9 @@ export default function App() {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  // Automatically enable smart border flood-fill cutout when switching to dark/transparent stage
-  const handleThemeChange = useCallback(
-    (theme: StageThemeId) => {
-      setSettings((prev) => {
-        const isDarkOrAlpha =
-          theme === 'obsidian' || theme === 'cyber' || theme === 'transparent';
-        const nextCutout = isDarkOrAlpha ? true : prev.cutoutEnabled;
-        if (isDarkOrAlpha && !prev.cutoutEnabled) {
-          showToast(t('app.autoCutoutEnabled'));
-        }
-        return { ...prev, theme, cutoutEnabled: nextCutout };
-      });
-    },
-    [showToast, t]
-  );
+  const handleThemeChange = useCallback((theme: StageThemeId) => {
+    setSettings((prev) => ({ ...prev, theme }));
+  }, []);
 
   const loadAssetByMeta = useCallback(async (meta: CharacterAssetMeta): Promise<CharacterAsset | null> => {
     if (isBuiltinAssetId(meta.id)) {

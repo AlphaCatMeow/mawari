@@ -76,7 +76,6 @@ export const VIDEO_MODEL_SUGGESTIONS: VideoModelSuggestion[] = [
   { id: 'kling/kling-4.0', label: 'kling/kling-4.0', lastFrameHint: 'maybe', priceHint: 'Kling 4.0' },
   { id: 'kling/kling-4.5-preview', label: 'kling/kling-4.5-preview', lastFrameHint: 'maybe', priceHint: 'Kling 4.5 Preview' },
   { id: 'pixverse/pixverse-v7', label: 'pixverse/pixverse-v7', lastFrameHint: 'maybe', priceHint: 'PixVerse V7' },
-  { id: 'pixverse/pixverse-v6', label: 'pixverse/pixverse-v6', lastFrameHint: 'maybe', priceHint: 'PixVerse V6' },
   { id: 'vidu/vidu-q4', label: 'vidu/vidu-q4', lastFrameHint: 'maybe', priceHint: 'Vidu Q4' },
 ];
 

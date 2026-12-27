@@ -138,5 +138,6 @@
   "tailStatic": true,
   "closureQuality": "good",
   "closureGap": 0.12,
-  "note": "内置示例：纯白影棚全身立绘 → 首尾帧锁定 360° 旋转视频，自动裁掉结尾静止帧。"
+  "note": "内置示例：纯白影棚全身立绘 → 首尾帧锁定 360° 旋转视频，自动裁掉结尾静止帧。",
+  "preMatted": true
 }

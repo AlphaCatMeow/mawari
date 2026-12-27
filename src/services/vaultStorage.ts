@@ -292,6 +292,9 @@ export interface SaveVaultAssetInput {
   tailStatic?: boolean;
   closureGap?: number;
   closureQuality?: ClosureQuality;
+  preMatted?: boolean;
+  cutoutEnabled?: boolean;
+  cutoutTolerance?: number;
 }
 
 export async function saveAssetToVault(input: SaveVaultAssetInput): Promise<CharacterAsset> {
@@ -326,6 +329,9 @@ export async function saveAssetToVault(input: SaveVaultAssetInput): Promise<Char
     tailStatic: input.tailStatic,
     closureGap: input.closureGap,
     closureQuality: input.closureQuality,
+    preMatted: input.preMatted,
+    cutoutEnabled: input.cutoutEnabled,
+    cutoutTolerance: input.cutoutTolerance,
     hasVideo: Boolean(input.videoBlob),
     sizeBytes,
     createdAt: now,

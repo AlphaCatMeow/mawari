@@ -29,6 +29,7 @@ import json
 import os
 import shutil
 import subprocess
+from collections import deque
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -192,12 +193,161 @@ def render_frames(rgb: np.ndarray, frame_floats: np.ndarray, blend: bool = False
     return out
 
 
+def matting_rgba_frame(
+    rgb: np.ndarray,
+    tolerance: int = 14,
+    feather: bool = True,
+) -> np.ndarray:
+    """与前端 computeBorderFloodFillMask 完全一致的边缘连通 BFS 去背 + 1px 羽化，返回 RGBA uint8。"""
+    h, w = rgb.shape[:2]
+    rgba = np.empty((h, w, 4), dtype=np.uint8)
+    rgba[:, :, :3] = rgb[:, :, :3]
+    rgba[:, :, 3] = 255
+    if w <= 2 or h <= 2:
+        return rgba
+
+    sample_coords = [
+        (0, 0),
+        (w - 1, 0),
+        (0, h - 1),
+        (w - 1, h - 1),
+        (w // 6, 0),
+        ((w * 5) // 6, 0),
+        (w // 6, h - 1),
+        ((w * 5) // 6, h - 1),
+        (0, h // 3),
+        (w - 1, h // 3),
+        (0, (h * 2) // 3),
+        (w - 1, (h * 2) // 3),
+    ]
+    samples = np.array([rgb[y, x, :3] for x, y in sample_coords], dtype=np.int32)
+    bg_r = int(round(float(np.median(samples[:, 0]))))
+    bg_g = int(round(float(np.median(samples[:, 1]))))
+    bg_b = int(round(float(np.median(samples[:, 2]))))
+
+    max_dist = max(5.0, tolerance * 1.45)
+    tol_sq = max_dist * max_dist
+    bg_chroma = max(bg_r, bg_g, bg_b) - min(bg_r, bg_g, bg_b)
+    bg_neutral = bg_chroma <= 10
+    bg_lum = (bg_r + bg_g + bg_b) / 3.0
+    step_dist = max(8.0, min(22.0, tolerance * 0.9))
+    step_sq = step_dist * step_dist
+    chroma_cap = max(8.0, tolerance * 0.55)
+
+    # Precompute per-pixel bg-like boolean mask using vectorized numpy (fast!)
+    arr = rgb[:, :, :3].astype(np.float32)
+    r = arr[:, :, 0]
+    g = arr[:, :, 1]
+    b = arr[:, :, 2]
+    dr = r - bg_r
+    dg = g - bg_g
+    db = b - bg_b
+    chroma = np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)
+    d_chroma = np.abs(chroma - bg_chroma)
+    lum_shift = (dr + dg + db) / 3.0
+    dist_sq_raw = dr * dr + dg * dg + db * db
+    if bg_neutral and bg_lum >= 170.0:
+        weighted = np.where(
+            (chroma <= 8.0) & (lum_shift < 0.0),
+            dist_sq_raw * 0.45,
+            dist_sq_raw + d_chroma * d_chroma * 4.5,
+        )
+    else:
+        weighted = dist_sq_raw + d_chroma * d_chroma * 4.5
+    bg_like = weighted <= tol_sq
+    if bg_neutral:
+        bg_like &= d_chroma <= chroma_cap
+
+    # Precompute allowed 4-neighbor transitions for the local gradient guard
+    def _diff_sq(a: np.ndarray, c: np.ndarray) -> np.ndarray:
+        d = a - c
+        return np.sum(d * d, axis=2)
+
+    can_right = _diff_sq(arr[:, :-1], arr[:, 1:]) <= step_sq
+    can_down = _diff_sq(arr[:-1, :], arr[1:, :]) <= step_sq
+
+    alpha = np.full((h, w), 255, dtype=np.uint8)
+    visited = np.zeros((h, w), dtype=np.bool_)
+    bg_like_list = bg_like.tolist()
+    can_right_list = can_right.tolist()
+    can_down_list = can_down.tolist()
+    visited_list = visited.tolist()
+    alpha_list = alpha.tolist()
+
+    q: deque[tuple[int, int]] = deque()
+
+    def _seed(x: int, y: int) -> None:
+        if visited_list[y][x]:
+            return
+        visited_list[y][x] = True
+        if bg_like_list[y][x]:
+            alpha_list[y][x] = 0
+            q.append((x, y))
+
+    for x in range(w):
+        _seed(x, 0)
+        _seed(x, h - 1)
+    for y in range(1, h - 1):
+        _seed(0, y)
+        _seed(w - 1, y)
+
+    wm1 = w - 1
+    hm1 = h - 1
+    while q:
+        x, y = q.popleft()
+        if x > 0 and not visited_list[y][x - 1] and bg_like_list[y][x - 1] and can_right_list[y][x - 1]:
+            visited_list[y][x - 1] = True
+            alpha_list[y][x - 1] = 0
+            q.append((x - 1, y))
+        if x < wm1 and not visited_list[y][x + 1] and bg_like_list[y][x + 1] and can_right_list[y][x]:
+            visited_list[y][x + 1] = True
+            alpha_list[y][x + 1] = 0
+            q.append((x + 1, y))
+        if y > 0 and not visited_list[y - 1][x] and bg_like_list[y - 1][x] and can_down_list[y - 1][x]:
+            visited_list[y - 1][x] = True
+            alpha_list[y - 1][x] = 0
+            q.append((x, y - 1))
+        if y < hm1 and not visited_list[y + 1][x] and bg_like_list[y + 1][x] and can_down_list[y][x]:
+            visited_list[y + 1][x] = True
+            alpha_list[y + 1][x] = 0
+            q.append((x, y + 1))
+
+    alpha = np.array(alpha_list, dtype=np.uint8)
+
+    if feather:
+        feathered = alpha.copy()
+        interior = alpha[1:-1, 1:-1] != 0
+        has_bg = (
+            (alpha[1:-1, :-2] == 0)
+            | (alpha[1:-1, 2:] == 0)
+            | (alpha[:-2, 1:-1] == 0)
+            | (alpha[2:, 1:-1] == 0)
+        )
+        edge = interior & has_bg
+        soft_tol_sq = tol_sq * 2.25
+        sqrt_tol = float(np.sqrt(tol_sq))
+        sqrt_soft = float(np.sqrt(soft_tol_sq))
+        d2 = dist_sq_raw[1:-1, 1:-1]
+        soft_mask = edge & (d2 <= soft_tol_sq)
+        hard_mask = edge & (d2 > soft_tol_sq)
+        t = np.clip((np.sqrt(np.maximum(d2, 0.0)) - sqrt_tol) / (sqrt_soft - sqrt_tol + 1e-3), 0.25, 1.0)
+        feathered[1:-1, 1:-1][soft_mask] = np.round(alpha[1:-1, 1:-1][soft_mask].astype(np.float32) * t[soft_mask]).astype(np.uint8)
+        feathered[1:-1, 1:-1][hard_mask] = np.minimum(alpha[1:-1, 1:-1][hard_mask], 215)
+        alpha = feathered
+
+    rgba[:, :, 3] = alpha
+    return rgba
+
+
 def save_webp_frames(frames: list[np.ndarray], out_dir: str, quality: int = 80) -> list[str]:
     os.makedirs(out_dir, exist_ok=True)
     paths = []
     for i, arr in enumerate(frames):
         p = os.path.join(out_dir, f"frame_{i:03d}.webp")
-        Image.fromarray(arr).save(p, "WEBP", quality=quality, method=6)
+        if arr.ndim == 3 and arr.shape[2] == 4:
+            Image.fromarray(arr, mode="RGBA").save(p, "WEBP", quality=quality, method=6, exact=False)
+        else:
+            Image.fromarray(arr).save(p, "WEBP", quality=quality, method=6)
         paths.append(p)
     return paths
 

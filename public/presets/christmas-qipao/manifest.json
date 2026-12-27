@@ -137,5 +137,6 @@
   "tailStatic": false,
   "closureQuality": "good",
   "closureGap": 2.765400418672297,
-  "note": "内置预设：新中式国风旗袍斗篷造型，120 帧 360° 均匀旋转。"
+  "note": "内置预设：新中式国风旗袍斗篷造型，120 帧 360° 均匀旋转。",
+  "preMatted": true
 }

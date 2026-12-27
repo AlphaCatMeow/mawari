@@ -1,4 +1,5 @@
 import type { RelayConfig, VideoResolution, VideoTaskState } from '../types/asset';
+import { normalizeVideoBlob } from '../lib/frameExtractor';
 import { applyCorsProxy, normalizeRelayUrl } from './relayConfig';
 
 const ACTIVE_TASK_STORAGE_KEY = 'spinatelier_active_video_task_v1';
@@ -633,7 +634,7 @@ export async function downloadVideoBlob(
     if (blob.size < 1024) {
       throw new Error('下载到的视频文件过小或为空，请直接从链接保存。');
     }
-    return blob;
+    return await normalizeVideoBlob(blob);
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') throw err;
     if (isLikelyCorsOrNetworkError(err)) {

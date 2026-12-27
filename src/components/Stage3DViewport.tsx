@@ -183,6 +183,20 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
     );
 
     const isDarkTheme = settings.theme === 'obsidian' || settings.theme === 'cyber';
+    // Per-asset matting flags: pre-matted RGBA WebP frames skip runtime BFS matting completely.
+    const needsRuntimeCutout = !asset.preMatted && asset.cutoutEnabled !== false;
+    const assetCutoutTolerance = asset.cutoutTolerance ?? 14;
+    const hasTransparentAlpha = Boolean(asset.preMatted) || needsRuntimeCutout;
+    const assetMattingRef = useRef({
+      needsRuntimeCutout,
+      tolerance: assetCutoutTolerance,
+      hasTransparentAlpha,
+    });
+    assetMattingRef.current = {
+      needsRuntimeCutout,
+      tolerance: assetCutoutTolerance,
+      hasTransparentAlpha,
+    };
 
     const clearCutoutCache = useCallback(() => {
       for (const c of cutoutCacheRef.current.values()) {
@@ -196,12 +210,12 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
       needsRenderRef.current = true;
     }, [
       asset.id,
+      asset.preMatted,
+      asset.cutoutEnabled,
+      asset.cutoutTolerance,
       loadedCount,
       settings.theme,
       settings.pedestalEnabled,
-      settings.cutoutEnabled,
-      settings.cutoutTolerance,
-      settings.acrylicCaseEnabled,
       settings.interpEnabled,
       settings.autoRotate,
       settings.zoom,
@@ -294,10 +308,10 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
       };
     }, [asset.id, asset.frames, asset.frontImageUrl, clearCutoutCache]);
 
-    // Clear cutout cache when tolerance changes
+    // Clear cutout cache when asset tolerance changes
     useEffect(() => {
       clearCutoutCache();
-    }, [settings.cutoutTolerance, clearCutoutCache]);
+    }, [assetCutoutTolerance, clearCutoutCache]);
 
     // Release all offscreen GPU canvases on unmount
     useEffect(() => {
@@ -310,15 +324,15 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
       };
     }, [clearCutoutCache]);
 
-    // Progressively pre-warm cutout cache in idle time (sliding window on mobile to stay within iOS canvas memory)
+    // Progressively pre-warm cutout cache in idle time ONLY for non-preMatted fallback assets
     useEffect(() => {
-      if (!settings.cutoutEnabled || asset.frames.length === 0) return;
+      if (!needsRuntimeCutout || asset.frames.length === 0) return;
       let cancelled = false;
       let idleHandle = 0;
       let timerHandle = 0;
       let usedIdle = false;
       const n = asset.frames.length;
-      const tolerance = settings.cutoutTolerance;
+      const tolerance = assetCutoutTolerance;
       const assetId = asset.id;
       const mobile = isMobileRef.current;
 
@@ -411,7 +425,7 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
           window.clearTimeout(timerHandle);
         }
       };
-    }, [asset.id, asset.frames.length, settings.cutoutEnabled, settings.cutoutTolerance]);
+    }, [asset.id, asset.frames.length, needsRuntimeCutout, assetCutoutTolerance]);
 
     const getDrawableFrame = useCallback(
       (idx: number): HTMLImageElement | HTMLCanvasElement | null => {
@@ -434,14 +448,14 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
         }
         if (!img) return null;
 
-        const s = settingsRef.current;
-        if (!s.cutoutEnabled) {
+        const matting = assetMattingRef.current;
+        if (!matting.needsRuntimeCutout) {
           lastDrawnFrameRef.current = img;
           lastDrawnAssetIdRef.current = assetId;
           return img;
         }
 
-        const key = `${resolvedKey}:${s.cutoutTolerance}`;
+        const key = `${resolvedKey}:${matting.tolerance}`;
         const cached = cutoutCacheRef.current.get(key);
         if (cached) {
           // Promote to MRU tail for proper LRU eviction
@@ -455,7 +469,7 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
         const mobile = isMobileRef.current;
         const cut = cutoutCanvasFrameSafe(
           img,
-          s.cutoutTolerance,
+          matting.tolerance,
           true,
           mobile ? MOBILE_CUTOUT_MAX_DIM : undefined
         );
@@ -621,52 +635,6 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
       ctx.restore();
     };
 
-    const drawAcrylicCase = (
-      ctx: CanvasRenderingContext2D,
-      cx: number,
-      topY: number,
-      bottomY: number,
-      halfW: number,
-      dark: boolean
-    ) => {
-      const h = bottomY - topY;
-      ctx.save();
-      const grad = ctx.createLinearGradient(cx - halfW, topY, cx + halfW, bottomY);
-      grad.addColorStop(0, dark ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.34)');
-      grad.addColorStop(0.28, 'rgba(255,255,255,0.02)');
-      grad.addColorStop(0.75, 'rgba(255,255,255,0.01)');
-      grad.addColorStop(1, dark ? 'rgba(56,189,248,0.10)' : 'rgba(30,43,79,0.05)');
-
-      ctx.fillStyle = grad;
-      ctx.strokeStyle = dark ? 'rgba(226,232,240,0.28)' : 'rgba(30,43,79,0.18)';
-      ctx.lineWidth = 1.4;
-      const r = 10;
-      ctx.beginPath();
-      ctx.roundRect(cx - halfW, topY, halfW * 2, h, r);
-      ctx.fill();
-      ctx.stroke();
-
-      // Diagonal glass specular sheen
-      ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(cx - halfW + 2, topY + 2, halfW * 2 - 4, h - 4, r - 2);
-      ctx.clip();
-      ctx.fillStyle = dark ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.28)';
-      ctx.beginPath();
-      ctx.moveTo(cx - halfW + 22, topY);
-      ctx.lineTo(cx - halfW + 64, topY);
-      ctx.lineTo(cx - halfW + 10, bottomY);
-      ctx.lineTo(cx - halfW - 32, bottomY);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-
-      // Top bezel lip
-      ctx.fillStyle = dark ? 'rgba(255,255,255,0.14)' : 'rgba(30,43,79,0.06)';
-      ctx.fillRect(cx - halfW + 6, topY + 2, halfW * 2 - 12, 3);
-      ctx.restore();
-    };
-
     const drawStageToContext = useCallback(
       (
         ctx: CanvasRenderingContext2D,
@@ -785,7 +753,7 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
           ctx.translate(cx, footBaseY);
 
           // If white studio frame is displayed on a white/paper card without cutout, round corners softly
-          if (!s.cutoutEnabled && !dark && s.theme !== 'white' && s.theme !== 'transparent') {
+          if (!assetMattingRef.current.hasTransparentAlpha && !dark && s.theme !== 'white' && s.theme !== 'transparent') {
             ctx.beginPath();
             ctx.roundRect(-dw * 0.5, -dh, dw, dh, Math.max(14, dw * 0.04));
             ctx.clip();
@@ -796,7 +764,7 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
 
         const isBlending = Boolean(drawA && drawB && drawB !== drawA && useInterp);
         if (isBlending && drawA && drawB) {
-          if (s.cutoutEnabled) {
+          if (assetMattingRef.current.hasTransparentAlpha) {
             // Exact premultiplied RGBA cross-fade via offscreen canvas so transparent
             // silhouettes fade out properly instead of showing double-solid ghosts.
             let bc = blendCanvasRef.current;
@@ -830,14 +798,6 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
           }
         } else if (drawA) {
           drawChar(drawA, 1);
-        }
-
-        // Acrylic collectible display case overlay
-        if (s.acrylicCaseEnabled) {
-          const caseHalfW = Math.max(dw * 0.54, ch * 0.19 * clamped.zoom);
-          const caseTopY = footBaseY - dh + ch * 0.01 * clamped.zoom;
-          const caseBottomY = footBaseY - ch * 0.01 * clamped.zoom;
-          drawAcrylicCase(ctx, cx, caseTopY, caseBottomY, caseHalfW, dark);
         }
 
         // Throttled telemetry push to React inspector rail (<= ~11Hz during motion, 0Hz when idle)
@@ -896,7 +856,7 @@ export const Stage3DViewport = React.forwardRef<Stage3DViewportHandle, Stage3DVi
           n > 0 && s.interpEnabled && isMoving && !isWrapSeam && frac > 0.02 && frac < 0.98;
 
         const recCanvas = recordCanvasRef.current;
-        const sig = `${activeAssetIdRef.current}|${idxA}|${useInterp ? smoothFrac.toFixed(2) : '-'}|${clamped.zoom.toFixed(3)}|${clamped.panX.toFixed(4)}|${clamped.panY.toFixed(4)}|${s.theme}|${s.pedestalEnabled}|${s.cutoutEnabled}|${s.cutoutTolerance}|${s.acrylicCaseEnabled}|${cw}|${ch}|${invertSpinRef.current}`;
+        const sig = `${activeAssetIdRef.current}|${idxA}|${useInterp ? smoothFrac.toFixed(2) : '-'}|${clamped.zoom.toFixed(3)}|${clamped.panX.toFixed(4)}|${clamped.panY.toFixed(4)}|${s.theme}|${s.pedestalEnabled}|${cw}|${ch}|${invertSpinRef.current}`;
         if (!dark && !recCanvas && !needsRenderRef.current && sig === lastRenderSigRef.current) {
           return;
         }

@@ -55,6 +55,11 @@ export interface CharacterAssetMeta {
   tailStatic?: boolean;
   closureGap?: number;
   closureQuality?: ClosureQuality;
+  /** Whether frame blobs already contain baked alpha transparency (skip runtime BFS matting) */
+  preMatted?: boolean;
+  /** Desired cutout behavior for non-preMatted assets (e.g. iOS JPEG fallback or legacy vault entries) */
+  cutoutEnabled?: boolean;
+  cutoutTolerance?: number;
   hasVideo?: boolean;
   invertSpin?: boolean;
   sizeBytes?: number;
@@ -97,9 +102,6 @@ export interface GeneratedPortraitRecord {
 export interface StageSettings {
   theme: StageThemeId;
   pedestalEnabled: boolean;
-  cutoutEnabled: boolean;
-  cutoutTolerance: number;
-  acrylicCaseEnabled: boolean;
   interpEnabled: boolean;
   autoRotate: boolean;
   speed: number;
@@ -225,6 +227,8 @@ export interface CreationTask {
   targetFrames: 60 | 90 | 120;
   webpQuality: number;
   blendSubframes: boolean;
+  extractCutoutEnabled: boolean;
+  extractCutoutTolerance: number;
   reverseSpin?: boolean;
   savedAssetId?: string;
 }

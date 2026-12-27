@@ -43,7 +43,7 @@ import {
   type BuiltinPortraitPreset,
 } from '../lib/builtinPresets';
 import { detectLoop, smooth } from '../lib/motionAnalyzer';
-import { flattenPortraitToPureWhite } from '../lib/localMatting';
+import { cutoutCanvasFrameSafe, flattenPortraitToPureWhite } from '../lib/localMatting';
 import {
   doesConfigSupportLastFrame,
   hasRelayCredentials,
@@ -60,6 +60,48 @@ import {
 import { getLocalizedPresetName, useI18n } from '../i18n';
 
 export type CreatorEntryTab = 'text' | 'photo' | 'video';
+
+const CutoutPreviewThumb: React.FC<{ dataUrl: string; tolerance: number }> = ({
+  dataUrl,
+  tolerance,
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (cancelled) return;
+      imgRef.current = img;
+      const target = canvasRef.current;
+      if (!target) return;
+      const cut = cutoutCanvasFrameSafe(img, tolerance, true, 160);
+      if (!cut) return;
+      target.width = cut.width;
+      target.height = cut.height;
+      const ctx = target.getContext('2d');
+      if (ctx) {
+        ctx.clearRect(0, 0, target.width, target.height);
+        ctx.drawImage(cut, 0, 0);
+      }
+      cut.width = 0;
+      cut.height = 0;
+    };
+    img.src = dataUrl;
+    return () => {
+      cancelled = true;
+      imgRef.current = null;
+    };
+  }, [dataUrl, tolerance]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="w-full h-full object-contain"
+    />
+  );
+};
 
 interface CreatorModalProps {
   open: boolean;
@@ -633,6 +675,11 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
     taskQueue.startExtractAndSave(activeTask.id);
   };
 
+  const handleRetryAnalysis = () => {
+    if (!activeTask) return;
+    taskQueue.retryAnalysis(activeTask.id);
+  };
+
   const handleDownloadTaskVideo = useCallback(() => {
     if (!activeTask?.videoBlob) return;
     const rawName = (activeTask.videoName || `${activeTask.name || 'mawari'}_360.mp4`).trim();
@@ -799,6 +846,16 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                       >
                         <Download className="w-3.5 h-3.5" />
                         {t('creator.downloadRawMp4')}
+                      </button>
+                    )}
+                    {activeTask.videoBlob && !activeTask.motionStats && (
+                      <button
+                        type="button"
+                        onClick={handleRetryAnalysis}
+                        className="inline-flex items-center gap-1.5 h-7 px-3 rounded-lg border border-[#991B1B]/40 bg-white hover:bg-[#FEF2F2] text-[#991B1B] font-bold cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        {t('creator.retryAnalyzeBtn')}
                       </button>
                     )}
                     {activeTask.videoBlob && activeTask.motionStats && (
@@ -1989,6 +2046,73 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
 
                       {showAdvancedExtract && (
                         <div className="px-3.5 pb-4 pt-2 border-t border-[#E5E0D6] space-y-3.5 bg-white">
+                          {/* Pre-baked Smart Cutout Control */}
+                          <div className="space-y-2.5 pb-3 border-b border-[#F0ECE3]">
+                            <label className="inline-flex items-center gap-2 text-xs font-bold text-[#1E2B4F] cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={activeTask.extractCutoutEnabled}
+                                onChange={(e) =>
+                                  taskQueue.updateTaskFields(activeTask.id, {
+                                    extractCutoutEnabled: e.target.checked,
+                                  })
+                                }
+                                className="accent-[#1A7F74]"
+                              />
+                              <Scissors className="w-3.5 h-3.5 text-[#1A7F74]" />
+                              <span>{t('creator.extractCutoutToggle')}</span>
+                            </label>
+
+                            {activeTask.extractCutoutEnabled && (
+                              <div className="flex items-start gap-3">
+                                {activeTask.previewSnapshots[0] && (
+                                  <div
+                                    className="w-16 aspect-[9/16] shrink-0 rounded-lg border border-[#DCD6C9] overflow-hidden flex items-center justify-center"
+                                    style={{
+                                      backgroundImage:
+                                        'linear-gradient(45deg, #e5e0d6 25%, transparent 25%), linear-gradient(-45deg, #e5e0d6 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e5e0d6 75%), linear-gradient(-45deg, transparent 75%, #e5e0d6 75%)',
+                                      backgroundSize: '10px 10px',
+                                      backgroundPosition: '0 0, 0 5px, 5px -5px, -5px 0',
+                                      backgroundColor: '#faf8f4',
+                                    }}
+                                    title={t('creator.extractCutoutPreview')}
+                                  >
+                                    <CutoutPreviewThumb
+                                      dataUrl={activeTask.previewSnapshots[0].dataUrl}
+                                      tolerance={activeTask.extractCutoutTolerance}
+                                    />
+                                  </div>
+                                )}
+                                <div className="flex-1 min-w-0 space-y-1.5 pt-0.5">
+                                  <div className="flex items-center justify-between text-[11px]">
+                                    <span className="font-semibold text-[#5D5851]">
+                                      {t('creator.extractCutoutTolerance')}
+                                    </span>
+                                    <span className="font-mono-num text-[#1A7F74] font-bold">
+                                      {activeTask.extractCutoutTolerance}
+                                    </span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    className="studio-slider studio-slider-warm"
+                                    min={5}
+                                    max={48}
+                                    step={1}
+                                    value={activeTask.extractCutoutTolerance}
+                                    onChange={(e) =>
+                                      taskQueue.updateTaskFields(activeTask.id, {
+                                        extractCutoutTolerance: Number(e.target.value),
+                                      })
+                                    }
+                                  />
+                                  <p className="text-[10.5px] text-[#7A746C] leading-snug">
+                                    {t('creator.extractCutoutTip')}
+                                  </p>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
                           <div className="space-y-1.5">
                             <div className="flex flex-wrap items-center gap-3 text-[10.5px] text-[#6D675F]">
                               <span className="inline-flex items-center gap-1 text-[#1A7F74] font-semibold">

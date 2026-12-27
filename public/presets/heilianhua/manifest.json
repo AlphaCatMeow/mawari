@@ -137,5 +137,6 @@
   "tailStatic": true,
   "closureQuality": "good",
   "closureGap": 0.6650694608688354,
-  "note": "内置预设：黑莲花斜肩黑色晚礼服造型（pi-h3-dwd 生成），120 帧 360° 均匀旋转。"
+  "note": "内置预设：黑莲花斜肩黑色晚礼服造型（pi-h3-dwd 生成），120 帧 360° 均匀旋转。",
+  "preMatted": true
 }

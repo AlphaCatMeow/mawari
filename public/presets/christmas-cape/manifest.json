@@ -137,5 +137,6 @@
   "tailStatic": false,
   "closureQuality": "good",
   "closureGap": 1.819355859822697,
-  "note": "内置预设：圣诞特辑墨绿斗篷造型，120 帧 360° 均匀旋转。"
+  "note": "内置预设：圣诞特辑墨绿斗篷造型，120 帧 360° 均匀旋转。",
+  "preMatted": true
 }

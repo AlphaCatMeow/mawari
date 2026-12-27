@@ -73,7 +73,6 @@ describe('relayConfig URL normalization', () => {
       'kling/kling-4.0',
       'kling/kling-4.5-preview',
       'pixverse/pixverse-v7',
-      'pixverse/pixverse-v6',
       'vidu/vidu-q4',
       'muse/muse-video-2.0',
     ];

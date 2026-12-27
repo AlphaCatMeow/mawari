@@ -138,5 +138,6 @@
   "tailStatic": false,
   "closureQuality": "good",
   "closureGap": 0.18,
-  "note": "内置示例：写实人像全身影棚图 → 均匀 360° 旋转，适合测试自然衣物纹理与暗色去背。"
+  "note": "内置示例：写实人像全身影棚图 → 均匀 360° 旋转，适合测试自然衣物纹理与暗色去背。",
+  "preMatted": true
 }

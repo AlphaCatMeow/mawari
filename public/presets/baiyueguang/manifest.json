@@ -137,5 +137,6 @@
   "tailStatic": false,
   "closureQuality": "good",
   "closureGap": 1.7973387649324206,
-  "note": "内置预设：清纯白色长裙全身造型，120 帧 360° 均匀旋转。"
+  "note": "内置预设：清纯白色长裙全身造型，120 帧 360° 均匀旋转。",
+  "preMatted": true
 }
