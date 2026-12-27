@@ -45,9 +45,14 @@ import {
 import { detectLoop, smooth } from '../lib/motionAnalyzer';
 import { cutoutCanvasFrameSafe, flattenPortraitToPureWhite } from '../lib/localMatting';
 import {
+  type VideoModelCapabilities,
+  coerceDurationForModel,
+  coerceResolutionForModel,
   doesConfigSupportLastFrame,
+  getVideoModelCapabilities,
   hasRelayCredentials,
 } from '../services/relayConfig';
+import { fetchRemoteVideoModels } from '../services/relayClient';
 import {
   deleteGeneratedPortrait,
   listGeneratedPortraits,
@@ -216,6 +221,48 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
 
   const hasKey = hasRelayCredentials(relayConfig);
   const supportsLastFrame = doesConfigSupportLastFrame(relayConfig);
+  const [remoteVideoCaps, setRemoteVideoCaps] = useState<Record<string, VideoModelCapabilities>>({});
+
+  useEffect(() => {
+    if (!open || !relayConfig.baseUrl.trim()) return;
+    let cancelled = false;
+    const ac = new AbortController();
+    fetchRemoteVideoModels(relayConfig, ac.signal).then((map) => {
+      if (!cancelled && Object.keys(map).length > 0) {
+        setRemoteVideoCaps(map);
+      }
+    });
+    return () => {
+      cancelled = true;
+      ac.abort();
+    };
+  }, [open, relayConfig.baseUrl, relayConfig.apiKey, relayConfig.corsProxyUrl]);
+
+  const currentVideoModelCaps = useMemo(
+    () => getVideoModelCapabilities(relayConfig.videoModel, remoteVideoCaps),
+    [relayConfig.videoModel, remoteVideoCaps]
+  );
+
+  useEffect(() => {
+    if (!open || !activeTask || activeTask.step !== 2) return;
+    const curRes = activeTask.videoResolution || relayConfig.videoResolution || '720p';
+    const nextRes = coerceResolutionForModel(curRes, currentVideoModelCaps);
+    const nextSec = coerceDurationForModel(activeTask.videoSeconds, currentVideoModelCaps);
+    const patch: Partial<CreationTask> = {};
+    if (nextRes !== curRes) patch.videoResolution = nextRes;
+    if (nextSec !== activeTask.videoSeconds) patch.videoSeconds = nextSec;
+    if (Object.keys(patch).length > 0) {
+      taskQueue.updateTaskFields(activeTask.id, patch);
+    }
+  }, [
+    open,
+    activeTask?.id,
+    activeTask?.step,
+    activeTask?.videoResolution,
+    activeTask?.videoSeconds,
+    relayConfig.videoResolution,
+    currentVideoModelCaps,
+  ]);
 
   // Unified view values: read from activeTask when bound, otherwise from fresh draft
   const step: 1 | 2 | 3 = activeTask ? activeTask.step : 1;
@@ -1694,35 +1741,65 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold text-[#1E2B4F]">{t('creator.videoPromptHeading')}</span>
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      {([5, 6, 8, 10] as const).map((sec) => (
-                        <button
-                          key={sec}
-                          type="button"
-                          onClick={() => taskQueue.updateTaskFields(activeTask.id, { videoSeconds: sec })}
-                          className={`px-2 py-0.5 rounded-md text-[11px] font-bold border cursor-pointer ${
-                            activeTask.videoSeconds === sec
-                              ? 'border-[#1A7F74] bg-[#E5F4F1] text-[#1A7F74]'
-                              : 'border-[#E5E0D6] text-[#6D675F]'
-                          }`}
-                        >
-                          {t('creator.secondsUnit', { sec })}
-                        </button>
-                      ))}
+                      {([5, 6, 8, 10] as const).map((sec) => {
+                        const supported =
+                          !currentVideoModelCaps.supportedDurations ||
+                          currentVideoModelCaps.supportedDurations.includes(sec);
+                        return (
+                          <button
+                            key={sec}
+                            type="button"
+                            disabled={!supported}
+                            title={
+                              supported
+                                ? undefined
+                                : t('relay.durationUnsupportedHint', { sec })
+                            }
+                            onClick={() =>
+                              taskQueue.updateTaskFields(activeTask.id, { videoSeconds: sec })
+                            }
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                              !supported
+                                ? 'border-[#ECE7DC] bg-[#F5F2EC] text-[#B8B2A6] cursor-not-allowed opacity-60 line-through'
+                                : activeTask.videoSeconds === sec
+                                ? 'border-[#1A7F74] bg-[#E5F4F1] text-[#1A7F74] cursor-pointer'
+                                : 'border-[#E5E0D6] text-[#6D675F] cursor-pointer'
+                            }`}
+                          >
+                            {t('creator.secondsUnit', { sec })}
+                          </button>
+                        );
+                      })}
                       <span className="w-px h-3.5 bg-[#E5E0D6] mx-0.5" />
-                      {(['720p', '1080p'] as const).map((res) => (
-                        <button
-                          key={res}
-                          type="button"
-                          onClick={() => taskQueue.updateTaskFields(activeTask.id, { videoResolution: res })}
-                          className={`px-2 py-0.5 rounded-md text-[11px] font-bold border cursor-pointer ${
-                            (activeTask.videoResolution || relayConfig.videoResolution) === res
-                              ? 'border-[#1A7F74] bg-[#E5F4F1] text-[#1A7F74]'
-                              : 'border-[#E5E0D6] text-[#6D675F]'
-                          }`}
-                        >
-                          {res}
-                        </button>
-                      ))}
+                      {(['720p', '1080p'] as const).map((res) => {
+                        const supported = currentVideoModelCaps.supportedResolutions.includes(res);
+                        const active =
+                          (activeTask.videoResolution || relayConfig.videoResolution) === res;
+                        return (
+                          <button
+                            key={res}
+                            type="button"
+                            disabled={!supported}
+                            title={
+                              supported
+                                ? res
+                                : t('relay.resolutionUnsupportedHint', { res })
+                            }
+                            onClick={() =>
+                              taskQueue.updateTaskFields(activeTask.id, { videoResolution: res })
+                            }
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                              !supported
+                                ? 'border-[#ECE7DC] bg-[#F5F2EC] text-[#B8B2A6] cursor-not-allowed opacity-60 line-through'
+                                : active
+                                ? 'border-[#1A7F74] bg-[#E5F4F1] text-[#1A7F74] cursor-pointer'
+                                : 'border-[#E5E0D6] text-[#6D675F] cursor-pointer'
+                            }`}
+                          >
+                            {res}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                   <p className="text-[10.5px] text-[#7A746C] leading-snug">

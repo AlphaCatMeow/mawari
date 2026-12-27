@@ -232,6 +232,8 @@ export const ja: Messages = {
   'relay.testFailed': '接続テストに失敗しました',
   'relay.fetchEmpty': '接続成功しましたが、モデル一覧が空でした。',
   'relay.fetchFailed': 'モデル一覧の取得に失敗しました',
+  'relay.resolutionUnsupportedHint': '現在のモデルは {res} 非対応です',
+  'relay.durationUnsupportedHint': '現在のモデルは {sec}s 非対応です',
 
   // Creator Modal
   'creator.title': '360° キャラクター作成スタジオ',

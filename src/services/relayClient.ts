@@ -1,6 +1,13 @@
 import type { RelayConfig, VideoResolution, VideoTaskState } from '../types/asset';
 import { normalizeVideoBlob } from '../lib/frameExtractor';
-import { applyCorsProxy, normalizeRelayUrl } from './relayConfig';
+import {
+  type VideoModelCapabilities,
+  applyCorsProxy,
+  coerceResolutionForModel,
+  getVideoModelCapabilities,
+  normalizeRelayUrl,
+  parseVideoModelCapabilities,
+} from './relayConfig';
 
 const ACTIVE_TASK_STORAGE_KEY = 'spinatelier_active_video_task_v1';
 
@@ -430,6 +437,56 @@ export interface SubmitVideoInput {
   aspectRatio?: string;
 }
 
+const remoteVideoModelsCache = new Map<string, Record<string, VideoModelCapabilities>>();
+
+/**
+ * 拉取 Vibeshell 等中转站 `/v1/videos/models` 的模型分辨率、时长与尾帧能力并缓存。
+ * 失败或不支持该端点的中转站静默返回空对象，不阻塞界面。
+ */
+export async function fetchRemoteVideoModels(
+  cfg: RelayConfig,
+  signal?: AbortSignal
+): Promise<Record<string, VideoModelCapabilities>> {
+  const base = cfg.baseUrl.trim();
+  if (!base) return {};
+  const url = applyCorsProxy(
+    normalizeRelayUrl(base, '/v1/videos/models'),
+    cfg.corsProxyUrl
+  );
+  const cached = remoteVideoModelsCache.get(url);
+  if (cached && Object.keys(cached).length > 0) {
+    return cached;
+  }
+  try {
+    const headers: Record<string, string> = {};
+    if (cfg.apiKey.trim()) {
+      headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
+    }
+    const res = await fetch(url, { method: 'GET', headers, signal });
+    if (!res.ok) return {};
+    const json = await res.json();
+    const list: any[] = Array.isArray(json?.data)
+      ? json.data
+      : Array.isArray(json?.models)
+      ? json.models
+      : Array.isArray(json)
+      ? json
+      : [];
+    const map: Record<string, VideoModelCapabilities> = {};
+    for (const item of list) {
+      if (item && typeof item.id === 'string' && item.id.trim()) {
+        map[item.id.trim()] = parseVideoModelCapabilities(item);
+      }
+    }
+    if (Object.keys(map).length > 0) {
+      remoteVideoModelsCache.set(url, map);
+    }
+    return map;
+  } catch {
+    return {};
+  }
+}
+
 export async function submitTurntableVideo(
   cfg: RelayConfig,
   input: SubmitVideoInput,
@@ -446,7 +503,13 @@ export async function submitTurntableVideo(
     cfg.corsProxyUrl
   );
 
-  const resolution: VideoResolution = input.resolution || cfg.videoResolution || '720p';
+  const rawRes: VideoResolution = input.resolution || cfg.videoResolution || '720p';
+  const cacheUrl = applyCorsProxy(
+    normalizeRelayUrl(cfg.baseUrl, '/v1/videos/models'),
+    cfg.corsProxyUrl
+  );
+  const modelCaps = getVideoModelCapabilities(model, remoteVideoModelsCache.get(cacheUrl));
+  const resolution: VideoResolution = coerceResolutionForModel(rawRes, modelCaps);
   const size = resolution === '1080p' ? '1080x1920' : '720x1280';
 
   try {

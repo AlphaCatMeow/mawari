@@ -230,6 +230,8 @@ export const zh = {
   'relay.testFailed': '连接测试失败',
   'relay.fetchEmpty': '连接成功，但中转站返回的模型列表为空。',
   'relay.fetchFailed': '拉取模型列表失败',
+  'relay.resolutionUnsupportedHint': '当前模型不支持 {res}',
+  'relay.durationUnsupportedHint': '当前模型不支持 {sec}s',
 
   // Creator Modal
   'creator.title': '360° 角色创作工坊',

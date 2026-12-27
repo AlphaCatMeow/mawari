@@ -18,16 +18,20 @@ import {
 import type { ImageApiMode, RelayConfig, VideoAdapterPreset, VideoResolution } from '../types/asset';
 import {
   RELAY_CHANNEL_PRESETS,
+  type VideoModelCapabilities,
   VIDEO_ADAPTER_PRESETS,
   VIDEO_MODEL_SUGGESTIONS,
   applyVideoAdapterPreset,
+  coerceResolutionForModel,
   doesConfigSupportLastFrame,
   getDefaultRelayConfig,
+  getVideoModelCapabilities,
   saveRelayConfig,
 } from '../services/relayConfig';
 import {
   type RelayModelOption,
   fetchRelayModels,
+  fetchRemoteVideoModels,
   testRelayConnection,
 } from '../services/relayClient';
 import { useI18n } from '../i18n';
@@ -55,6 +59,7 @@ export const RelaySettingsModal: React.FC<RelaySettingsModalProps> = ({
   const [models, setModels] = useState<RelayModelOption[]>([]);
   const [modelFilter, setModelFilter] = useState('');
   const [modelPickTarget, setModelPickTarget] = useState<'image' | 'edit' | 'video'>('video');
+  const [remoteVideoCaps, setRemoteVideoCaps] = useState<Record<string, VideoModelCapabilities>>({});
 
   useEffect(() => {
     if (open) {
@@ -62,6 +67,31 @@ export const RelaySettingsModal: React.FC<RelaySettingsModalProps> = ({
       setTestResult(null);
     }
   }, [open, config]);
+
+  useEffect(() => {
+    if (!open || !draft.baseUrl.trim()) return;
+    let cancelled = false;
+    const ac = new AbortController();
+    fetchRemoteVideoModels(draft, ac.signal).then((map) => {
+      if (!cancelled && Object.keys(map).length > 0) {
+        setRemoteVideoCaps(map);
+      }
+    });
+    return () => {
+      cancelled = true;
+      ac.abort();
+    };
+  }, [open, draft.baseUrl, draft.apiKey, draft.corsProxyUrl]);
+
+  const currentModelCaps = getVideoModelCapabilities(draft.videoModel, remoteVideoCaps);
+
+  useEffect(() => {
+    if (!open) return;
+    const coerced = coerceResolutionForModel(draft.videoResolution, currentModelCaps);
+    if (coerced !== draft.videoResolution) {
+      setDraft((d) => ({ ...d, videoResolution: coerced }));
+    }
+  }, [open, draft.videoModel, draft.videoResolution, currentModelCaps]);
 
   useEffect(() => {
     if (!open) return;
@@ -280,7 +310,7 @@ export const RelaySettingsModal: React.FC<RelaySettingsModalProps> = ({
                   type="text"
                   value={draft.imageModel}
                   onChange={(e) => setDraft((d) => ({ ...d, imageModel: e.target.value }))}
-                  placeholder="google/gemini-nano-banana-3"
+                  placeholder="openai/gpt-image-2.6-sunburst"
                   className="w-full h-8 px-2.5 rounded-lg border border-[#DCD6C9] bg-[#FAF8F4] text-xs font-mono-num focus:border-[#1A7F74] focus:bg-white focus:outline-none"
                 />
               </div>
@@ -359,20 +389,28 @@ export const RelaySettingsModal: React.FC<RelaySettingsModalProps> = ({
               <div className="pt-1 flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-semibold text-[#6D675F]">{t('relay.defaultResolution')}</span>
-                  {(['720p', '1080p'] as VideoResolution[]).map((res) => (
-                    <button
-                      key={res}
-                      type="button"
-                      onClick={() => setDraft((d) => ({ ...d, videoResolution: res }))}
-                      className={`px-2.5 py-0.5 rounded-md text-[10.5px] font-bold border cursor-pointer transition ${
-                        draft.videoResolution === res
-                          ? 'border-[#1A7F74] bg-[#E5F4F1] text-[#1A7F74]'
-                          : 'border-[#E5E0D6] bg-[#FAF8F4] text-[#6D675F]'
-                      }`}
-                    >
-                      {res}
-                    </button>
-                  ))}
+                  {(['720p', '1080p'] as VideoResolution[]).map((res) => {
+                    const supported = currentModelCaps.supportedResolutions.includes(res);
+                    const active = draft.videoResolution === res;
+                    return (
+                      <button
+                        key={res}
+                        type="button"
+                        disabled={!supported}
+                        title={supported ? res : t('relay.resolutionUnsupportedHint', { res })}
+                        onClick={() => setDraft((d) => ({ ...d, videoResolution: res }))}
+                        className={`px-2.5 py-0.5 rounded-md text-[10.5px] font-bold border transition ${
+                          !supported
+                            ? 'border-[#ECE7DC] bg-[#F5F2EC] text-[#B8B2A6] cursor-not-allowed opacity-60 line-through'
+                            : active
+                            ? 'border-[#1A7F74] bg-[#E5F4F1] text-[#1A7F74] cursor-pointer'
+                            : 'border-[#E5E0D6] bg-[#FAF8F4] text-[#6D675F] cursor-pointer'
+                        }`}
+                      >
+                        {res}
+                      </button>
+                    );
+                  })}
                 </div>
                 <span className="text-[10px] text-[#8C867D]">{t('relay.resolutionHint')}</span>
               </div>

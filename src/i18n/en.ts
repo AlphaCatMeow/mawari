@@ -232,6 +232,8 @@ export const en: Messages = {
   'relay.testFailed': 'Connection test failed',
   'relay.fetchEmpty': 'Connected, but the relay returned an empty model list.',
   'relay.fetchFailed': 'Failed to fetch models',
+  'relay.resolutionUnsupportedHint': 'Current model does not support {res}',
+  'relay.durationUnsupportedHint': 'Current model does not support {sec}s',
 
   // Creator Modal
   'creator.title': '360° Character Studio',

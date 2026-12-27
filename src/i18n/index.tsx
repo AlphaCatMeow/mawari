@@ -60,6 +60,9 @@ export function getLocalizedStyleLabel(style: StylePresetId, locale: Locale): st
 
 const PRESET_NAMES: Record<string, Record<Locale, string>> = {
   // Built-in 360° presets
+  'builtin-christmas-french-plaid': { zh: '法式复古格裙', en: 'Retro Plaid Skirt', ja: 'レトロチェック' },
+  'builtin-jinchai-yingxia': { zh: '金钗映霞', en: 'Golden Hairpin Crimson', ja: '金釵映霞' },
+  'builtin-bailianhua': { zh: '白莲花', en: 'Pure Knitwear', ja: '白蓮花' },
   'builtin-heilianhua': { zh: '黑莲花', en: 'Black Lotus', ja: '黒蓮花' },
   'builtin-christmas-cape': { zh: '墨绿圣诞斗篷', en: 'Green Holiday Cape', ja: '深緑ケープ' },
   'builtin-christmas-qipao': { zh: '国风旗袍斗篷', en: 'Qipao Holiday Cape', ja: 'チャイナケープ' },

@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   VIDEO_MODEL_SUGGESTIONS,
   applyCorsProxy,
+  coerceDurationForModel,
+  coerceResolutionForModel,
   doesConfigSupportLastFrame,
   getDefaultRelayConfig,
+  getVideoModelCapabilities,
   normalizeRelayUrl,
+  parseVideoModelCapabilities,
 } from '../../services/relayConfig';
 import {
   CHARACTER_ARCHETYPE_PRESETS,
@@ -55,27 +59,20 @@ describe('relayConfig URL normalization', () => {
     expect(doesConfigSupportLastFrame({ ...def, lastFrameField: '' })).toBe(false);
   });
 
-  it('uses muse/muse-video-2.0 as default video model and includes all 19 configured models', () => {
+  it('uses muse/muse-video-2.0 as default video model and curates the 9 verified/compatible models', () => {
     const expected = [
-      'bytedance/seedance-2.0',
-      'bytedance/seedance-2.0-fast',
-      'bytedance/seedance-2.6-flash',
-      'bytedance/seedance-2.6',
-      'google/veo-3.1',
-      'google/veo-3.1-fast',
-      'google/veo-3.1-lite',
-      'google/omni-1.2-flash',
-      'alibaba/wan-3.0',
-      'alibaba/happywan-prime',
-      'x-ai/grok-imagine-video',
-      'x-ai/grok-imagine-video-1.5',
-      'kling/kling-4.0-flash',
-      'kling/kling-4.0',
-      'kling/kling-4.5-preview',
-      'pixverse/pixverse-v7',
-      'vidu/vidu-q4',
       'muse/muse-video-2.0',
+      'kling/kling-4.0-flash',
+      'vidu/vidu-q4',
+      'google/omni-1.2-flash',
+      'pixverse/pixverse-v7',
+      'alibaba/happywan-prime',
+      'kling/kling-4.5-preview',
+      'alibaba/wan-3.0',
+      'kling/kling-4.0',
     ];
+    expect(getDefaultRelayConfig().imageModel).toBe('openai/gpt-image-2.6-sunburst');
+    expect(getDefaultRelayConfig().imageEditModel).toBe('openai/gpt-image-2.6-sunburst');
     expect(getDefaultRelayConfig().videoModel).toBe('muse/muse-video-2.0');
     expect(getDefaultRelayConfig().videoResolution).toBe('720p');
     const ids = VIDEO_MODEL_SUGGESTIONS.map((m) => m.id);
@@ -83,6 +80,66 @@ describe('relayConfig URL normalization', () => {
     for (const id of expected) {
       expect(ids).toContain(id);
     }
+    // Excluded broken / no-last-frame / blocked models must not be listed
+    for (const excluded of [
+      'bytedance/seedance-2.6-flash',
+      'bytedance/seedance-2.0-fast',
+      'x-ai/grok-imagine-video',
+      'x-ai/grok-imagine-video-1.5',
+      'google/veo-3.1-lite',
+    ]) {
+      expect(ids).not.toContain(excluded);
+    }
+  });
+
+  it('parses Vibeshell /v1/videos/models capabilities from supported_resolutions and pricing_skus', () => {
+    expect(
+      parseVideoModelCapabilities({
+        supported_resolutions: ['480p', '720p', '1080p'],
+        supported_durations: [4, 6, 8],
+        supported_frame_images: ['first_frame', 'last_frame'],
+      })
+    ).toEqual({
+      supportedResolutions: ['720p', '1080p'],
+      supportedDurations: [4, 6, 8],
+      supportsLastFrame: true,
+    });
+
+    expect(
+      parseVideoModelCapabilities({
+        pricing_skus: { duration_seconds_720p: '0.08' },
+      })
+    ).toEqual({
+      supportedResolutions: ['720p'],
+    });
+
+    expect(
+      parseVideoModelCapabilities({
+        pricing_skus: { duration_seconds_1080p: '0.225', duration_seconds_480p: '0.06' },
+      })
+    ).toEqual({
+      supportedResolutions: ['1080p'],
+    });
+
+    expect(
+      parseVideoModelCapabilities({
+        supported_frame_images: ['first_frame'],
+      }).supportsLastFrame
+    ).toBe(false);
+  });
+
+  it('coerces unsupported resolution and duration values to the model capabilities', () => {
+    const only720 = getVideoModelCapabilities('muse/muse-video-2.0');
+    expect(coerceResolutionForModel('1080p', only720)).toBe('720p');
+    expect(coerceResolutionForModel('720p', only720)).toBe('720p');
+
+    const only1080 = getVideoModelCapabilities('kling/kling-4.5-preview');
+    expect(coerceResolutionForModel('720p', only1080)).toBe('1080p');
+
+    const veoCaps = { supportedResolutions: ['720p', '1080p'] as Array<'720p' | '1080p'>, supportedDurations: [4, 6, 8] };
+    expect(coerceDurationForModel(5, veoCaps)).toBe(6);
+    expect(coerceDurationForModel(10, veoCaps)).toBe(8);
+    expect(coerceDurationForModel(6, veoCaps)).toBe(6);
   });
 });
 
