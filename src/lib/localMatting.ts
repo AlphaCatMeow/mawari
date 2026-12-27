@@ -25,7 +25,8 @@ export function computeBorderFloodFillMask(
     return { alphaMask, bgColor: [255, 255, 255], removedPixels: 0 };
   }
 
-  // Sample perimeter median/average background color from the four corners + edge midpoints
+  // Sample perimeter median background color from 12 points avoiding the vertical centerline
+  // so subjects touching top/bottom center (hair bun, shoes) cannot poison the estimate.
   let bgR = 255;
   let bgG = 255;
   let bgB = 255;
@@ -37,28 +38,37 @@ export function computeBorderFloodFillMask(
       [width - 1, 0],
       [0, height - 1],
       [width - 1, height - 1],
-      [Math.floor(width / 2), 0],
-      [Math.floor(width / 2), height - 1],
+      [Math.floor(width / 6), 0],
+      [Math.floor((width * 5) / 6), 0],
+      [Math.floor(width / 6), height - 1],
+      [Math.floor((width * 5) / 6), height - 1],
       [0, Math.floor(height / 3)],
       [width - 1, Math.floor(height / 3)],
+      [0, Math.floor((height * 2) / 3)],
+      [width - 1, Math.floor((height * 2) / 3)],
     ];
-    let sr = 0;
-    let sg = 0;
-    let sb = 0;
-    let count = 0;
+    const rs: number[] = [];
+    const gs: number[] = [];
+    const bs: number[] = [];
     for (const [sx, sy] of sampleCoords) {
       const idx = (sy * width + sx) * 4;
       if (rgba[idx + 3] > 20) {
-        sr += rgba[idx];
-        sg += rgba[idx + 1];
-        sb += rgba[idx + 2];
-        count++;
+        rs.push(rgba[idx]);
+        gs.push(rgba[idx + 1]);
+        bs.push(rgba[idx + 2]);
       }
     }
-    if (count > 0) {
-      bgR = Math.round(sr / count);
-      bgG = Math.round(sg / count);
-      bgB = Math.round(sb / count);
+    const median = (vals: number[]): number => {
+      vals.sort((a, b) => a - b);
+      const mid = Math.floor(vals.length / 2);
+      return vals.length % 2 === 1
+        ? vals[mid]
+        : Math.round((vals[mid - 1] + vals[mid]) / 2);
+    };
+    if (rs.length > 0) {
+      bgR = median(rs);
+      bgG = median(gs);
+      bgB = median(bs);
     }
   }
 

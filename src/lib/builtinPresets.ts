@@ -108,6 +108,7 @@ interface PresetManifest {
 export const DEFAULT_BUILTIN_ASSET_ID = 'builtin-christmas-cape';
 
 const BUILTIN_SLUGS = [
+  'heilianhua',
   'christmas-cape',
   'christmas-qipao',
   'baiyueguang',
@@ -117,6 +118,8 @@ const BUILTIN_SLUGS = [
 ] as const;
 
 const BUILTIN_ID_TO_SLUG: Record<string, (typeof BUILTIN_SLUGS)[number]> = {
+  'builtin-heilianhua': 'heilianhua',
+  heilianhua: 'heilianhua',
   'builtin-christmas-cape': 'christmas-cape',
   'christmas-cape': 'christmas-cape',
   'builtin-christmas-qipao': 'christmas-qipao',
@@ -132,6 +135,29 @@ const BUILTIN_ID_TO_SLUG: Record<string, (typeof BUILTIN_SLUGS)[number]> = {
 };
 
 export const BUILTIN_ASSET_METAS: CharacterAssetMeta[] = [
+  {
+    id: 'builtin-heilianhua',
+    name: '黑莲花',
+    subtitle: 'Realistic · 120 帧无缝循环',
+    style: 'realistic',
+    sourceType: 'builtin',
+    favorite: false,
+    note: '内置预设：黑莲花斜肩黑色晚礼服造型（pi-h3-dwd 生成），120 帧 360° 均匀旋转。',
+    frontImageUrl: './presets/heilianhua/front.jpg',
+    thumbnailUrl: './presets/heilianhua/front.jpg',
+    frameCount: 120,
+    width: 540,
+    height: 960,
+    loopStart: 2,
+    loopEnd: 134,
+    totalFrames: 141,
+    tailStatic: true,
+    closureGap: 0.6650694608688354,
+    closureQuality: 'good',
+    hasVideo: false,
+    createdAt: 1766505000000,
+    updatedAt: 1766505000000,
+  },
   {
     id: 'builtin-christmas-cape',
     name: '墨绿圣诞斗篷',

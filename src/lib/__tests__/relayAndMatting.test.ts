@@ -236,6 +236,35 @@ describe('computeBorderFloodFillMask (perimeter BFS matting)', () => {
     expect(alphaMask[2 * w + 2]).toBe(255);
   });
 
+  it('ignores dark subject pixels touching top-center and bottom-center edges when sampling bgColor', () => {
+    const w = 12;
+    const h = 12;
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const isSubject = x === Math.floor(w / 2);
+        rgba[i] = isSubject ? 20 : 251;
+        rgba[i + 1] = isSubject ? 20 : 251;
+        rgba[i + 2] = isSubject ? 20 : 248;
+        rgba[i + 3] = 255;
+      }
+    }
+
+    const { alphaMask, bgColor } = computeBorderFloodFillMask(rgba, w, h, 14, undefined, false);
+    expect(bgColor).toEqual([251, 251, 248]);
+    // Corners and background side pixels MUST be transparent
+    expect(alphaMask[0]).toBe(0);
+    expect(alphaMask[w - 1]).toBe(0);
+    expect(alphaMask[(h - 1) * w]).toBe(0);
+    expect(alphaMask[h * w - 1]).toBe(0);
+    // Dark subject column touching top-center, center, and bottom-center MUST stay opaque
+    const cx = Math.floor(w / 2);
+    expect(alphaMask[cx]).toBe(255);
+    expect(alphaMask[Math.floor(h / 2) * w + cx]).toBe(255);
+    expect(alphaMask[(h - 1) * w + cx]).toBe(255);
+  });
+
   it('hasVisibleRgbaPixels rejects all-transparent buffers and accepts visible frames', () => {
     const empty = new Uint8ClampedArray(4 * 4 * 4);
     expect(hasVisibleRgbaPixels(empty)).toBe(false);
