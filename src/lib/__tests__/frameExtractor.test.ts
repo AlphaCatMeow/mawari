@@ -42,6 +42,10 @@ function setupMockBrowserDom(opts?: {
   videoHeight?: number;
   hasRvfc?: boolean;
   playReject?: boolean;
+  playHangs?: boolean;
+  playResolvesLoadedData?: boolean;
+  seekEmitsLoadedData?: boolean;
+  autoSeeked?: boolean;
   autoEmitRvfcFps?: number;
   loadEvent?: 'loadeddata' | 'loadedmetadata-only' | 'never';
 }): MockDomEnv {
@@ -211,7 +215,14 @@ function setupMockBrowserDom(opts?: {
       set currentTime(val: number) {
         currentTimeVal = val;
         videoObj.__frameTag = Math.round(val * autoFps - 0.5);
-        queueMicrotask(() => emit('seeked'));
+        if (opts?.autoSeeked === false) return;
+        queueMicrotask(() => {
+          if (opts?.seekEmitsLoadedData && videoObj.readyState < 2) {
+            videoObj.readyState = 2;
+            emit('loadeddata');
+          }
+          emit('seeked');
+        });
       },
       get src() {
         return srcVal;
@@ -244,7 +255,16 @@ function setupMockBrowserDom(opts?: {
         if (opts?.playReject) {
           return Promise.reject(new DOMException('Low power mode', 'NotAllowedError'));
         }
+        if (opts?.playHangs) {
+          return new Promise<void>(() => {});
+        }
         paused = false;
+        if (opts?.playResolvesLoadedData && videoObj.readyState < 2) {
+          queueMicrotask(() => {
+            videoObj.readyState = 2;
+            emit('loadeddata');
+          });
+        }
         // Drive mock rVFC frames sequentially across the whole video duration
         const totalFrames = Math.max(1, Math.round(duration * autoFps));
         let f = 0;
@@ -408,35 +428,144 @@ describe('loadVideoFromBlob', () => {
     vi.unstubAllGlobals();
   });
 
-  it('mounts hidden video with iOS attributes and waits for loadeddata (not loadedmetadata)', async () => {
-    const env = setupMockBrowserDom({ loadEvent: 'loadedmetadata-only', videoDuration: 2 });
-    const ac = new AbortController();
+  it('nudges muted play after loadedmetadata on iOS Safari and uses non-zero opacity container', async () => {
+    const env = setupMockBrowserDom({
+      loadEvent: 'loadedmetadata-only',
+      playResolvesLoadedData: true,
+      videoDuration: 2,
+    });
 
-    const loadPromise = loadVideoFromBlob(new Blob(['mp4']), ac.signal);
-    await new Promise((r) => setTimeout(r, 15));
+    const loaded = await loadVideoFromBlob(new Blob(['mp4']), undefined, {
+      nudgeDelayMs: 20,
+      seekFallbackMs: 200,
+      timeoutMs: 1000,
+    });
 
-    // Must still be waiting because only loadedmetadata (readyState=1) fired!
     const video = env.videos[0];
-    expect(video.readyState).toBe(1);
+    expect(loaded.duration).toBe(2);
+    expect(loaded.width).toBe(720);
+    expect(loaded.height).toBe(1280);
     expect(video.muted).toBe(true);
     expect(video.playsInline).toBe(true);
     expect(video.attrs.get('playsinline')).toBe('');
     expect(video.attrs.get('webkit-playsinline')).toBe('');
+    expect(video.load).toHaveBeenCalledTimes(1);
+    expect(video.play).toHaveBeenCalled();
+    expect(video.pause).toHaveBeenCalled();
     expect(env.appendedContainers).toHaveLength(1);
     expect(env.appendedContainers[0].style.position).toBe('fixed');
-    expect(env.appendedContainers[0].style.opacity).toBe('0');
+    expect(env.appendedContainers[0].style.opacity).toBe('0.001');
     expect(env.appendedContainers[0].style.pointerEvents).toBe('none');
     expect(env.appendedContainers[0].style.width).toBe('1px');
     expect(env.appendedContainers[0].style.height).toBe('1px');
+  });
 
-    // Now abort during load -> must release video, remove container, revoke URL, and throw AbortError
+  it('falls back to seek nudge when muted play rejects (iOS Low Power Mode)', async () => {
+    const env = setupMockBrowserDom({
+      loadEvent: 'loadedmetadata-only',
+      playReject: true,
+      seekEmitsLoadedData: true,
+      videoDuration: 2,
+    });
+
+    const loaded = await loadVideoFromBlob(new Blob(['mp4']), undefined, {
+      nudgeDelayMs: 20,
+      seekFallbackMs: 200,
+      timeoutMs: 1000,
+    });
+
+    const video = env.videos[0];
+    expect(loaded.duration).toBe(2);
+    expect(video.play).toHaveBeenCalled();
+    expect(video.currentTime).toBeGreaterThanOrEqual(0);
+    expect(video.readyState).toBeGreaterThanOrEqual(2);
+  });
+
+  it('falls back to seek nudge when muted play hangs without resolving', async () => {
+    const env = setupMockBrowserDom({
+      loadEvent: 'loadedmetadata-only',
+      playHangs: true,
+      seekEmitsLoadedData: false,
+      videoDuration: 2,
+    });
+
+    const loaded = await loadVideoFromBlob(new Blob(['mp4']), undefined, {
+      nudgeDelayMs: 15,
+      seekFallbackMs: 40,
+      timeoutMs: 1000,
+    });
+
+    const video = env.videos[0];
+    expect(loaded.duration).toBe(2);
+    expect(video.play).toHaveBeenCalled();
+    expect(video.currentTime).toBeCloseTo(0.001, 5);
+  });
+
+  it('releases video, removes container, and revokes URL when aborted during load', async () => {
+    const env = setupMockBrowserDom({ loadEvent: 'never', videoDuration: 2 });
+    const ac = new AbortController();
+
+    const loadPromise = loadVideoFromBlob(new Blob(['mp4']), ac.signal, {
+      timeoutMs: 2000,
+      zeroStateNudgeMs: 500,
+    });
+    await new Promise((r) => setTimeout(r, 15));
+
+    const video = env.videos[0];
+    const initLoadCalls = video.load.mock.calls.length;
+    expect(initLoadCalls).toBe(1);
+
     ac.abort();
     await expect(loadPromise).rejects.toMatchObject({ name: 'AbortError' });
     expect(video.pause).toHaveBeenCalled();
     expect(video.removeAttribute).toHaveBeenCalledWith('src');
-    expect(video.load).toHaveBeenCalled();
+    expect(video.load.mock.calls.length).toBeGreaterThan(initLoadCalls);
     expect(env.removedContainers).toHaveLength(1);
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-video-url');
+  });
+
+  it('logs diagnostic warning and throws timeout error on genuine stall', async () => {
+    setupMockBrowserDom({ loadEvent: 'never', videoDuration: 2 });
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(
+      loadVideoFromBlob(new Blob(['mp4'], { type: 'video/mp4' }), undefined, {
+        nudgeDelayMs: 10,
+        seekFallbackMs: 20,
+        zeroStateNudgeMs: 20,
+        timeoutMs: 80,
+      })
+    ).rejects.toThrow('视频首帧加载超时，请重试或更换视频文件。');
+
+    expect(warnSpy).toHaveBeenCalledWith(
+      '[mawari] loadVideoFromBlob timeout',
+      expect.objectContaining({
+        readyState: 0,
+        blobType: 'video/mp4',
+      })
+    );
+  });
+
+  it('throws unsupported-codec message when metadata has zero video dimensions', async () => {
+    setupMockBrowserDom({
+      loadEvent: 'loadedmetadata-only',
+      videoWidth: 0,
+      videoHeight: 0,
+      playReject: true,
+      autoSeeked: false,
+      videoDuration: 2,
+    });
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(
+      loadVideoFromBlob(new Blob(['hevc'], { type: 'video/mp4' }), undefined, {
+        nudgeDelayMs: 10,
+        seekFallbackMs: 20,
+        timeoutMs: 80,
+      })
+    ).rejects.toThrow('视频编码可能不受当前浏览器支持（无有效画面轨），请更换为标准 H.264 MP4 视频。');
+
+    expect(warnSpy).toHaveBeenCalled();
   });
 });
 

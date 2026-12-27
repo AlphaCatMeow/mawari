@@ -157,7 +157,7 @@ export function mountHiddenVideo(video: HTMLVideoElement): () => void {
       container.style.position = 'fixed';
       container.style.left = '0';
       container.style.top = '0';
-      container.style.opacity = '0';
+      container.style.opacity = '0.001';
       container.style.pointerEvents = 'none';
       container.style.width = '1px';
       container.style.height = '1px';
@@ -295,33 +295,45 @@ export function probeFirstFramePts(
     }
     let settled = false;
     let handle: number | null = null;
-    const finish = (pts: number) => {
-      if (settled) return;
-      settled = true;
+    let playFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    const cleanup = () => {
       globalThis.clearTimeout(timer);
+      if (playFallbackTimer !== null) {
+        globalThis.clearTimeout(playFallbackTimer);
+        playFallbackTimer = null;
+      }
       signal?.removeEventListener('abort', onAbort);
+      if (handle !== null && typeof video.cancelVideoFrameCallback === 'function') {
+        try {
+          video.cancelVideoFrameCallback(handle);
+        } catch {
+          // ignore
+        }
+        handle = null;
+      }
       try {
         video.pause();
       } catch {
         // ignore
       }
+    };
+    const finish = (pts: number) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       resolve(pts);
     };
     const timer = globalThis.setTimeout(() => finish(0), Math.max(100, timeoutMs));
     const onAbort = () => {
       if (settled) return;
       settled = true;
-      globalThis.clearTimeout(timer);
-      try {
-        video.pause();
-      } catch {
-        // ignore
-      }
+      cleanup();
       reject(createAbortError());
     };
 
     signal?.addEventListener('abort', onAbort, { once: true });
     handle = video.requestVideoFrameCallback!((_now, metadata) => {
+      handle = null;
       finish(
         typeof metadata?.mediaTime === 'number' && Number.isFinite(metadata.mediaTime)
           ? metadata.mediaTime
@@ -330,17 +342,19 @@ export function probeFirstFramePts(
     });
 
     // rVFC 只在有帧被呈现时回调：播放极短时间即可拿到第 0 帧 PTS
+    const schedulePlayFallback = () => {
+      if (settled || playFallbackTimer !== null) return;
+      playFallbackTimer = globalThis.setTimeout(() => {
+        playFallbackTimer = null;
+        finish(0);
+      }, 250);
+    };
     try {
       const ret = video.play();
       if (ret && typeof (ret as Promise<void>).then === 'function') {
-        (ret as Promise<void>).then(
-          () => {
-            globalThis.setTimeout(() => finish(0), 250);
-          },
-          () => finish(0)
-        );
+        (ret as Promise<void>).then(schedulePlayFallback, () => finish(0));
       } else {
-        globalThis.setTimeout(() => finish(0), 250);
+        schedulePlayFallback();
       }
     } catch {
       finish(0);

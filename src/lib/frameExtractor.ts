@@ -163,9 +163,17 @@ export async function canvasToFrameBlob(
   return jpegBlob;
 }
 
+export interface LoadVideoOptions {
+  timeoutMs?: number;
+  nudgeDelayMs?: number;
+  seekFallbackMs?: number;
+  zeroStateNudgeMs?: number;
+}
+
 export async function loadVideoFromBlob(
   src: Blob,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  opts?: LoadVideoOptions
 ): Promise<{
   video: HTMLVideoElement;
   url: string;
@@ -178,6 +186,12 @@ export async function loadVideoFromBlob(
   if (signal?.aborted) {
     throw createAbortError();
   }
+
+  const timeoutMs = opts?.timeoutMs ?? LOAD_VIDEO_TIMEOUT_MS;
+  const nudgeDelayMs = opts?.nudgeDelayMs ?? 150;
+  const seekFallbackMs = opts?.seekFallbackMs ?? 1200;
+  const zeroStateNudgeMs =
+    opts?.zeroStateNudgeMs ?? Math.min(2000, Math.max(50, Math.floor(timeoutMs / 3)));
 
   const url = URL.createObjectURL(src);
   const video = document.createElement('video');
@@ -196,30 +210,166 @@ export async function loadVideoFromBlob(
   const unmount = mountHiddenVideo(video);
   videoUnmountMap.set(video, unmount);
   video.src = url;
+  try {
+    video.load?.();
+  } catch {
+    // ignore in minimal mocks
+  }
 
   try {
+    let wasNudged = false;
     if (video.readyState < 2) {
       await new Promise<void>((resolve, reject) => {
         let settled = false;
+        let metadataLoaded = video.readyState >= 1;
+        let nudgedByPlay = false;
+        let nudgedBySeek = false;
+        let nudgeTimer: ReturnType<typeof setTimeout> | null = null;
+        let seekFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+        let zeroStateTimer: ReturnType<typeof setTimeout> | null = null;
+        let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
+
+        const clearTimer = (t: ReturnType<typeof setTimeout> | null) => {
+          if (t !== null) {
+            globalThis.clearTimeout(t);
+          }
+          return null;
+        };
+
         const cleanup = () => {
+          video.removeEventListener('loadedmetadata', onLoadedMetadata);
           video.removeEventListener('loadeddata', onLoadedData);
           video.removeEventListener('canplay', onCanPlay);
+          video.removeEventListener('seeked', onSeeked);
           video.removeEventListener('error', onErr);
           signal?.removeEventListener('abort', onAbort);
-          globalThis.clearTimeout(timer);
+          nudgeTimer = clearTimer(nudgeTimer);
+          seekFallbackTimer = clearTimer(seekFallbackTimer);
+          zeroStateTimer = clearTimer(zeroStateTimer);
+          timeoutTimer = clearTimer(timeoutTimer);
         };
-        const onLoadedData = () => {
+
+        const resolveReady = () => {
           if (settled) return;
           settled = true;
           cleanup();
+          if (nudgedByPlay) {
+            try {
+              video.pause?.();
+            } catch {
+              // ignore
+            }
+          }
+          wasNudged = nudgedByPlay || nudgedBySeek;
           resolve();
         };
+
+        const triggerSeekNudge = () => {
+          if (settled || nudgedBySeek || (!metadataLoaded && video.readyState < 1)) return;
+          nudgedBySeek = true;
+          seekFallbackTimer = clearTimer(seekFallbackTimer);
+          try {
+            video.pause?.();
+          } catch {
+            // ignore
+          }
+          const nudgeTime =
+            Number.isFinite(video.duration) && video.duration > 0.02 ? 0.001 : 0;
+          try {
+            video.currentTime = nudgeTime;
+          } catch {
+            // ignore
+          }
+        };
+
+        const triggerPlayNudge = () => {
+          if (settled || nudgedByPlay || video.readyState >= 2) return;
+          nudgedByPlay = true;
+          nudgeTimer = clearTimer(nudgeTimer);
+          zeroStateTimer = clearTimer(zeroStateTimer);
+          seekFallbackTimer = globalThis.setTimeout(() => {
+            seekFallbackTimer = null;
+            if (!settled && video.readyState < 2) {
+              triggerSeekNudge();
+            }
+          }, seekFallbackMs);
+
+          try {
+            const ret = video.play?.();
+            if (ret && typeof (ret as Promise<void>).then === 'function') {
+              (ret as Promise<void>).then(
+                () => {
+                  if (!settled && video.readyState >= 2) {
+                    resolveReady();
+                  }
+                },
+                () => {
+                  if (!settled && video.readyState < 2) {
+                    triggerSeekNudge();
+                  }
+                }
+              );
+            }
+          } catch {
+            if (!settled && video.readyState < 2) {
+              triggerSeekNudge();
+            }
+          }
+        };
+
+        const scheduleNudgeIfNeeded = () => {
+          if (
+            settled ||
+            nudgedByPlay ||
+            nudgedBySeek ||
+            nudgeTimer !== null ||
+            video.readyState >= 2
+          ) {
+            return;
+          }
+          nudgeTimer = globalThis.setTimeout(() => {
+            nudgeTimer = null;
+            if (!settled && video.readyState < 2) {
+              triggerPlayNudge();
+            }
+          }, nudgeDelayMs);
+        };
+
+        const onLoadedMetadata = () => {
+          metadataLoaded = true;
+          zeroStateTimer = clearTimer(zeroStateTimer);
+          if (video.readyState >= 2) {
+            resolveReady();
+          } else if (nudgedByPlay && !nudgedBySeek) {
+            triggerSeekNudge();
+          } else {
+            scheduleNudgeIfNeeded();
+          }
+        };
+
+        const onLoadedData = () => {
+          resolveReady();
+        };
+
         const onCanPlay = () => {
-          if (settled || video.readyState < 2) return;
-          settled = true;
-          cleanup();
-          resolve();
+          if (video.readyState < 2) return;
+          resolveReady();
         };
+
+        const onSeeked = () => {
+          if (!nudgedBySeek || settled) return;
+          if (video.readyState >= 2) {
+            resolveReady();
+          } else if (
+            metadataLoaded &&
+            Number.isFinite(video.duration) &&
+            video.duration > 0.1 &&
+            (video.videoWidth > 0 || video.videoHeight > 0)
+          ) {
+            resolveReady();
+          }
+        };
+
         const onErr = () => {
           if (settled) return;
           settled = true;
@@ -228,23 +378,61 @@ export async function loadVideoFromBlob(
             new Error('无法读取该视频文件，请确认格式为标准 MP4 / WebM（H.264 / VP9）。')
           );
         };
+
         const onAbort = () => {
           if (settled) return;
           settled = true;
           cleanup();
           reject(createAbortError());
         };
-        const timer = globalThis.setTimeout(() => {
+
+        zeroStateTimer = globalThis.setTimeout(() => {
+          zeroStateTimer = null;
+          if (!settled && video.readyState === 0) {
+            triggerPlayNudge();
+          }
+        }, zeroStateNudgeMs);
+
+        timeoutTimer = globalThis.setTimeout(() => {
           if (settled) return;
           settled = true;
           cleanup();
-          reject(new Error('视频首帧加载超时，请重试或更换视频文件。'));
-        }, LOAD_VIDEO_TIMEOUT_MS);
+          console.warn('[mawari] loadVideoFromBlob timeout', {
+            readyState: video.readyState,
+            networkState: video.networkState,
+            metadataLoaded,
+            nudgedByPlay,
+            nudgedBySeek,
+            videoWidth: video.videoWidth,
+            videoHeight: video.videoHeight,
+            duration: video.duration,
+            blobSize: src.size,
+            blobType: src.type,
+          });
+          if (metadataLoaded && video.videoWidth === 0 && video.videoHeight === 0) {
+            reject(
+              new Error(
+                '视频编码可能不受当前浏览器支持（无有效画面轨），请更换为标准 H.264 MP4 视频。'
+              )
+            );
+          } else {
+            reject(new Error('视频首帧加载超时，请重试或更换视频文件。'));
+          }
+        }, timeoutMs);
 
+        video.addEventListener('loadedmetadata', onLoadedMetadata);
         video.addEventListener('loadeddata', onLoadedData);
         video.addEventListener('canplay', onCanPlay);
+        video.addEventListener('seeked', onSeeked);
         video.addEventListener('error', onErr);
         signal?.addEventListener('abort', onAbort, { once: true });
+
+        if (video.readyState >= 2) {
+          resolveReady();
+        } else if (video.readyState >= 1) {
+          metadataLoaded = true;
+          scheduleNudgeIfNeeded();
+        }
       });
     }
 
@@ -257,13 +445,17 @@ export async function loadVideoFromBlob(
       throw new Error('视频时长无效，无法抽取 360° 帧。');
     }
 
-    let pts0 = 0;
-    try {
-      pts0 = await probeFirstFramePts(video, signal);
-    } catch (probeErr) {
-      releaseLoadedVideo(video, url);
-      throw probeErr;
+    if (wasNudged && video.currentTime > 0.002) {
+      try {
+        await seekTo(video, 0, signal, 1500);
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') {
+          throw err;
+        }
+      }
     }
+
+    const pts0 = await probeFirstFramePts(video, signal);
 
     return {
       video,

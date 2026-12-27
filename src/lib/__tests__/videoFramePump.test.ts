@@ -345,8 +345,20 @@ describe('probeFirstFramePts', () => {
     await expect(probeFirstFramePts(fake.video, undefined, 50)).resolves.toBe(0);
   });
 
-  it('returns 0 when no frame is presented before the timeout', async () => {
+  it('returns 0 and cancels rVFC handle when no frame is presented before the timeout', async () => {
     const fake = createFakePumpVideo({ duration: 2 });
     await expect(probeFirstFramePts(fake.video, undefined, 60)).resolves.toBe(0);
+    expect(fake.cancelRvfcSpy).toHaveBeenCalledTimes(1);
+    expect(fake.pauseSpy).toHaveBeenCalled();
+  });
+
+  it('cancels rVFC handle and rejects with AbortError when aborted', async () => {
+    const fake = createFakePumpVideo({ duration: 2 });
+    const ac = new AbortController();
+    const promise = probeFirstFramePts(fake.video, ac.signal, 300);
+    ac.abort();
+    await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fake.cancelRvfcSpy).toHaveBeenCalledTimes(1);
+    expect(fake.pauseSpy).toHaveBeenCalled();
   });
 });
