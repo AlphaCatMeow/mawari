@@ -230,5 +230,6 @@ export interface CreationTask {
   extractCutoutEnabled: boolean;
   extractCutoutTolerance: number;
   reverseSpin?: boolean;
+  autoFinish?: boolean;
   savedAssetId?: string;
 }

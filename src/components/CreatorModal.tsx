@@ -782,35 +782,51 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                 )}
               </div>
               <div className="flex items-center gap-1 sm:gap-1.5 mt-0.5 text-[10px] sm:text-[10.5px] overflow-x-auto no-scrollbar">
-                {[
-                  { n: 1 as const, label: t('creator.step1') },
-                  { n: 2 as const, label: t('creator.step2') },
-                  { n: 3 as const, label: t('creator.step3') },
-                ].map((s, idx) => (
-                  <React.Fragment key={s.n}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!activeTask) return;
-                        if (s.n === 1) taskQueue.updateTaskFields(activeTask.id, { step: 1 });
-                        if (s.n === 2 && activeTask.portraitBlob)
-                          taskQueue.updateTaskFields(activeTask.id, { step: 2 });
-                        if (s.n === 3 && activeTask.videoBlob)
-                          taskQueue.updateTaskFields(activeTask.id, { step: 3 });
-                      }}
-                      className={`font-bold cursor-pointer whitespace-nowrap ${
-                        step === s.n
-                          ? 'text-[#1A7F74]'
-                          : step > s.n
-                          ? 'text-[#1E2B4F]'
-                          : 'text-[#A69F92]'
-                      }`}
-                    >
-                      {s.label}
-                    </button>
-                    {idx < 2 && <span className="text-[#CBC4B7]">→</span>}
-                  </React.Fragment>
-                ))}
+                {(() => {
+                  const stepperItems: Array<{ n: 1 | 2 | 3; label: string }> =
+                    tab === 'video'
+                      ? [
+                          { n: 1, label: t('creator.stepVideo1') },
+                          { n: 3, label: t('creator.stepVideo2') },
+                        ]
+                      : step === 3
+                      ? [
+                          { n: 1, label: t('creator.step1') },
+                          { n: 2, label: t('creator.step2') },
+                          { n: 3, label: t('creator.step3') },
+                        ]
+                      : [
+                          { n: 1, label: t('creator.step1') },
+                          { n: 2, label: t('creator.step2Auto') },
+                        ];
+                  return stepperItems.map((s, idx) => (
+                    <React.Fragment key={s.n}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!activeTask) return;
+                          if (s.n === 1) taskQueue.updateTaskFields(activeTask.id, { step: 1 });
+                          if (s.n === 2 && activeTask.portraitBlob)
+                            taskQueue.updateTaskFields(activeTask.id, { step: 2 });
+                          if (s.n === 3 && activeTask.videoBlob)
+                            taskQueue.updateTaskFields(activeTask.id, { step: 3 });
+                        }}
+                        className={`font-bold cursor-pointer whitespace-nowrap ${
+                          step === s.n
+                            ? 'text-[#1A7F74]'
+                            : step > s.n
+                            ? 'text-[#1E2B4F]'
+                            : 'text-[#A69F92]'
+                        }`}
+                      >
+                        {s.label}
+                      </button>
+                      {idx < stepperItems.length - 1 && (
+                        <span className="text-[#CBC4B7]">→</span>
+                      )}
+                    </React.Fragment>
+                  ));
+                })()}
               </div>
             </div>
           </div>
@@ -1816,14 +1832,60 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                   className="w-full p-2.5 rounded-xl border border-[#DCD6C9] bg-[#FAF8F4] text-[11px] font-mono-num leading-relaxed text-[#1E2B4F] focus:border-[#1A7F74] focus:bg-white focus:outline-none resize-none"
                 />
 
-                {/* Video running progress */}
-                {activeTask.phase === 'generating_video' && (
-                  <div className="rounded-xl border border-[#1A7F74]/30 bg-[#E5F4F1]/60 p-3 space-y-2">
+                {/* Video running / auto-finish progress */}
+                {(activeTask.phase === 'generating_video' ||
+                  activeTask.phase === 'analyzing_video' ||
+                  activeTask.phase === 'extracting_frames') && (
+                  <div className="rounded-xl border border-[#1A7F74]/30 bg-[#E5F4F1]/60 p-3 space-y-2.5">
+                    <div className="grid grid-cols-3 gap-1.5 text-[10.5px] font-bold">
+                      {[
+                        {
+                          key: 'video',
+                          label: t('creator.autoStageVideo'),
+                          done:
+                            activeTask.phase === 'analyzing_video' ||
+                            activeTask.phase === 'extracting_frames',
+                          active: activeTask.phase === 'generating_video',
+                        },
+                        {
+                          key: 'analyze',
+                          label: t('creator.autoStageAnalyze'),
+                          done: activeTask.phase === 'extracting_frames',
+                          active: activeTask.phase === 'analyzing_video',
+                        },
+                        {
+                          key: 'extract',
+                          label: t('creator.autoStageExtract'),
+                          done: false,
+                          active: activeTask.phase === 'extracting_frames',
+                        },
+                      ].map((stage) => (
+                        <div
+                          key={stage.key}
+                          className={`flex items-center justify-center gap-1 py-1 px-1.5 rounded-lg border truncate ${
+                            stage.done
+                              ? 'bg-[#1A7F74]/15 border-[#1A7F74]/30 text-[#115E59]'
+                              : stage.active
+                              ? 'bg-white border-[#1A7F74] text-[#1A7F74] shadow-2xs'
+                              : 'bg-white/50 border-[#E5E0D6] text-[#9E978D]'
+                          }`}
+                        >
+                          {stage.done ? (
+                            <CheckCircle2 className="w-3 h-3 shrink-0" />
+                          ) : stage.active ? (
+                            <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                          ) : null}
+                          <span className="truncate">{stage.label}</span>
+                        </div>
+                      ))}
+                    </div>
                     <div className="flex items-center justify-between text-xs font-bold text-[#115E59]">
                       <span className="inline-flex items-center gap-1.5">
                         <Loader2 className="w-4 h-4 animate-spin" />
                         {activeTask.statusText}
-                        {activeTask.elapsedSec > 0 ? ` · ${activeTask.elapsedSec}s` : ''}
+                        {activeTask.phase === 'generating_video' && activeTask.elapsedSec > 0
+                          ? ` · ${activeTask.elapsedSec}s`
+                          : ''}
                       </span>
                       {activeTask.progress >= 0 && (
                         <span className="font-mono-num">{activeTask.progress}%</span>
@@ -1916,21 +1978,30 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                 <div className="flex items-center justify-between gap-2 pt-1">
                   <button
                     type="button"
+                    disabled={running}
                     onClick={() => taskQueue.updateTaskFields(activeTask.id, { step: 1 })}
-                    className="h-10 px-4 rounded-xl border border-[#DCD6C9] bg-white text-xs font-bold text-[#5D5851] inline-flex items-center gap-1 cursor-pointer"
+                    className="h-10 px-4 rounded-xl border border-[#DCD6C9] bg-white text-xs font-bold text-[#5D5851] inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     {t('creator.backStep')}
                   </button>
                   <button
                     type="button"
-                    disabled={activeTask.phase === 'generating_video'}
+                    disabled={running}
                     onClick={handleStartVideoGeneration}
                     className="flex-1 h-10 rounded-xl bg-[#1A7F74] hover:bg-[#156960] disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Sparkles className="w-4 h-4" />
+                    {running ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-4 h-4" />
+                    )}
                     {activeTask.phase === 'generating_video'
                       ? t('creator.submittingBg')
+                      : activeTask.phase === 'analyzing_video'
+                      ? t('creator.autoAnalyzingBtn')
+                      : activeTask.phase === 'extracting_frames'
+                      ? t('creator.extractingBtn')
                       : t('creator.submitVideo')}
                   </button>
                 </div>
