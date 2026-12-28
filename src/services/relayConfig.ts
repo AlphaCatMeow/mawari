@@ -68,6 +68,7 @@ export interface VideoModelSuggestion {
 
 export const VIDEO_MODEL_SUGGESTIONS: VideoModelSuggestion[] = [
   { id: 'muse/muse-video-2.0', label: 'muse/muse-video-2.0', lastFrameHint: 'yes', priceHint: '默认推荐 · 720p ~$0.08/s', supportedResolutions: ['720p'] },
+  { id: 'vibeshell/pi-h3', label: 'vibeshell/pi-h3', lastFrameHint: 'yes', priceHint: 'VibeShell pi-H3 1.5 · 720p ~$0.10/s', supportedResolutions: ['720p'] },
   { id: 'kling/kling-4.0-flash', label: 'kling/kling-4.0-flash', lastFrameHint: 'yes', priceHint: 'Kling 4.0 Flash · 720p ~$0.085/s', supportedResolutions: ['720p'] },
   { id: 'vidu/vidu-q4', label: 'vidu/vidu-q4', lastFrameHint: 'yes', priceHint: 'Vidu Q4 · 720p/1080p ~$0.076/s', supportedResolutions: ['720p', '1080p'] },
   { id: 'google/omni-1.2-flash', label: 'google/omni-1.2-flash', lastFrameHint: 'yes', priceHint: 'Google Omni 1.2 Flash · 720p/1080p ~$0.07/s', supportedResolutions: ['720p', '1080p'] },

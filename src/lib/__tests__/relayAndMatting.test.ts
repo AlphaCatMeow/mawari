@@ -59,9 +59,10 @@ describe('relayConfig URL normalization', () => {
     expect(doesConfigSupportLastFrame({ ...def, lastFrameField: '' })).toBe(false);
   });
 
-  it('uses muse/muse-video-2.0 as default video model and curates the 9 verified/compatible models', () => {
+  it('uses muse/muse-video-2.0 as default video model and curates the 10 verified/compatible models', () => {
     const expected = [
       'muse/muse-video-2.0',
+      'vibeshell/pi-h3',
       'kling/kling-4.0-flash',
       'vidu/vidu-q4',
       'google/omni-1.2-flash',
@@ -80,6 +81,7 @@ describe('relayConfig URL normalization', () => {
     for (const id of expected) {
       expect(ids).toContain(id);
     }
+    expect(getVideoModelCapabilities('vibeshell/pi-h3').supportedResolutions).toEqual(['720p']);
     // Excluded broken / no-last-frame / blocked models must not be listed
     for (const excluded of [
       'bytedance/seedance-2.6-flash',
