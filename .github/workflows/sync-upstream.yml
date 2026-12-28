@@ -1,0 +1,40 @@
+name: 同步上游代码
+
+on:
+  schedule:
+    # 每天北京时间 09:37，GitHub 按 UTC 调度。
+    - cron: '37 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'AlphaCatMeow/mawari' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 合并 haskaomni/mawari 的 main 分支
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          upstream_sha=$(gh api repos/haskaomni/mawari/commits/main --jq '.sha')
+          echo "上游版本为 $upstream_sha"
+
+          # 在 GitHub 端合并，保留本仓库的提交。冲突时 API 返回 409 并终止任务。
+          result=$(gh api --method POST "repos/$GITHUB_REPOSITORY/merges" \
+            -f base=main -f head="$upstream_sha" \
+            -f commit_message="同步上游 haskaomni/mawari@${upstream_sha:0:12}")
+          if [[ -z "$result" ]]; then
+            echo 'main 已包含上游全部提交。' >> "$GITHUB_STEP_SUMMARY"
+          else
+            merged_sha=$(jq -er '.sha' <<< "$result")
+            echo "已合并上游 $upstream_sha，合并提交为 $merged_sha。" >> "$GITHUB_STEP_SUMMARY"
+          fi
