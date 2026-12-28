@@ -57,6 +57,8 @@ export const ja: Messages = {
   'nav.language': '言語',
   'nav.githubStar': 'Star',
   'nav.githubStarTitle': 'GitHub で Mawari に Star を付ける',
+  'nav.sisterKoma': 'KomaRig 2D',
+  'nav.sisterKomaTitle': '姉妹アプリ KomaRig へ：同じ立ち絵を AI パーツ分解＆2D リギング＆会話（VibeShell キー共通）',
 
   // Stage Themes
   'theme.paper': '和紙',
@@ -193,6 +195,10 @@ export const ja: Messages = {
   'relay.baseUrlHint': '末尾の /v1 は自動整形され、/v1/v1 の重複を防ぎます。',
   'relay.apiKeyLabel': 'API Key',
   'relay.freeQuota': 'VibeShell で無料枠を取得',
+  'relay.vibeShellBanner': 'VibeShell では無料クレジットを配布中！API キーを取得して立ち絵や 360° 動画をすぐ生成できます。',
+  'relay.vibeShellSuitePrefix': '1キーで共通利用：この VibeShell キーは姉妹アプリ ',
+  'relay.vibeShellSuiteLink': 'KomaRig（2D パーツ分解＆会話）',
+  'relay.vibeShellSuiteSuffix': ' でもそのまま使えます（残高共通）。',
   'relay.apiKeyHint': 'API キーはこのブラウザの localStorage に保存され、直接通信のみに使用されます。',
   'relay.modelsTitle': 'モデル設定',
   'relay.fetchModels': 'モデル一覧を取得',

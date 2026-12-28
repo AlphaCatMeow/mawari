@@ -55,6 +55,8 @@ export const zh = {
   'nav.language': '语言',
   'nav.githubStar': 'Star',
   'nav.githubStarTitle': '在 GitHub 上给 Mawari 点个 Star',
+  'nav.sisterKoma': 'KomaRig 2D',
+  'nav.sisterKomaTitle': '前往姐妹工具 KomaRig：用同一张立绘 AI 拆件并做成可互动 Live2D 角色（共用 VibeShell Key）',
 
   // Stage Themes
   'theme.paper': '暖画纸',
@@ -191,6 +193,10 @@ export const zh = {
   'relay.baseUrlHint': '自动规范化结尾 /v1，不会拼接成 /v1/v1。',
   'relay.apiKeyLabel': 'API Key',
   'relay.freeQuota': '前往 VibeShell 获取免费额度',
+  'relay.vibeShellBanner': 'VibeShell 提供免费体验额度，领取 API Key 即可直接生成 360° 角色视频与立绘。',
+  'relay.vibeShellSuitePrefix': '一 Key 通用全家桶：此 VibeShell Key 也可直接用于姐妹项目 ',
+  'relay.vibeShellSuiteLink': 'KomaRig（2D 拆件绑骨与对话）',
+  'relay.vibeShellSuiteSuffix': '，余额共享、无需重复充值。',
   'relay.apiKeyHint': 'API Key 默认保存在当前浏览器本地（localStorage），仅用于前端直连中转站，不会上传至第三方服务器。',
   'relay.modelsTitle': '模型配置',
   'relay.fetchModels': '拉取中转站模型列表',

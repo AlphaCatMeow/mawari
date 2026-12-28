@@ -57,6 +57,8 @@ export const en: Messages = {
   'nav.language': 'Language',
   'nav.githubStar': 'Star',
   'nav.githubStarTitle': 'Star Mawari on GitHub',
+  'nav.sisterKoma': 'KomaRig 2D',
+  'nav.sisterKomaTitle': 'Open sister app KomaRig: decompose the same portrait into an interactive 2D Live Rig (shares VibeShell Key)',
 
   // Stage Themes
   'theme.paper': 'Paper',
@@ -193,6 +195,10 @@ export const en: Messages = {
   'relay.baseUrlHint': 'Trailing /v1 is normalized automatically to avoid /v1/v1.',
   'relay.apiKeyLabel': 'API Key',
   'relay.freeQuota': 'Get free credits on VibeShell',
+  'relay.vibeShellBanner': 'VibeShell offers free starter credits! Grab an API Key to generate portraits and 360° turntable videos right away.',
+  'relay.vibeShellSuitePrefix': 'One Key, Two Studios: This VibeShell Key also works directly in ',
+  'relay.vibeShellSuiteLink': 'KomaRig (2D Layer Rig & Chat)',
+  'relay.vibeShellSuiteSuffix': ' — shared balance across both tools.',
   'relay.apiKeyHint': 'Saved locally in your browser (localStorage) for direct BYOK requests only.',
   'relay.modelsTitle': 'Models',
   'relay.fetchModels': 'Fetch Relay Models',

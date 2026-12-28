@@ -12,7 +12,7 @@
 [![Vite](https://img.shields.io/badge/Vite-6-646CFF.svg?logo=vite&logoColor=white)](https://vite.dev/)
 [![BYOK](https://img.shields.io/badge/Architecture-Pure%20Frontend%20%2F%20BYOK-E85D2A.svg)](#byok--api-リレー設定)
 
-[ライブデモ](https://mawari.vibeshell.ai) · [無料クレジットを取得](https://vibeshell.ai/relay/) · [Issue を報告](https://github.com/haskaomni/mawari/issues)
+[ライブデモ](https://mawari.vibeshell.ai) · [姉妹アプリ：KomaRig (2D リギング)](https://koma.vibeshell.ai/?from=mawari&slot=readme) · [無料クレジットを取得](https://vibeshell.ai/relay/) · [Issue を報告](https://github.com/haskaomni/mawari/issues)
 
 </div>
 
@@ -35,6 +35,17 @@
 <p align="center">
   🎬 <a href="https://github.com/haskaomni/mawari/blob/main/docs/demo/mawari-demo.mp4"><strong>操作デモ動画を見る（MP4・字幕付き）</strong></a> · <a href="docs/demo/mawari-demo.mp4">docs/demo/mawari-demo.mp4</a>
 </p>
+
+---
+
+## VibeShell キャラクター制作スイート
+
+同じ 2D 正面立ち絵と 1 つの [VibeShell API キー](https://vibeshell.ai/relay/)（残高共通）で、2 つのオープンソース工房をまとめて活用できます：
+
+| プロジェクト | 役割 | 主な機能 | リンク |
+| :--- | :--- | :--- | :--- |
+| **Mawari**（このリポジトリ） | 360° 3D フィギュア蔵館 | 360° 回転フィギュア生成、アクリル展示＆単一 HTML 書き出し | [mawari.vibeshell.ai](https://mawari.vibeshell.ai) |
+| **KomaRig** | 2D 動くアバター | AI パーツ分解、リアルタイム Live2D 風リギング、物理演算＆会話 | [GitHub](https://github.com/haskaomni/koma-rig) · [koma.vibeshell.ai](https://koma.vibeshell.ai/?from=mawari&slot=readme) |
 
 ---
 
