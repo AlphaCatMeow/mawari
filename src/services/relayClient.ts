@@ -715,6 +715,7 @@ export async function pollTurntableVideo(
   signal?: AbortSignal
 ): Promise<Blob> {
   const MAX_WAIT_MS = 15 * 60 * 1000;
+  const pollingStartedAtMs = Date.now();
   let retryDelay = 4000;
 
   while (true) {
@@ -722,7 +723,9 @@ export async function pollTurntableVideo(
       throw new DOMException('已取消轮询', 'AbortError');
     }
     const elapsedSec = Math.round((Date.now() - startedAtMs) / 1000);
-    if (Date.now() - startedAtMs > MAX_WAIT_MS) {
+    // A reopened page gets a fresh polling window while retaining total elapsed time.
+    // Terminal remote states remain queryable even long after the original submission.
+    if (Date.now() - pollingStartedAtMs > MAX_WAIT_MS) {
       throw new Error(`轮询已超过 15 分钟（task_id: ${taskId}），请稍后在中转站后台查看或重新继续轮询。`);
     }
 
