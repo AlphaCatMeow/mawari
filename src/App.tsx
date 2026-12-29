@@ -16,6 +16,7 @@ import {
 import {
   hasRelayCredentials,
   loadRelayConfig,
+  saveRelayConfig,
 } from './services/relayConfig';
 import {
   deleteAssetFromVault,
@@ -167,6 +168,14 @@ export default function App() {
 
   const handleThemeChange = useCallback((theme: StageThemeId) => {
     setSettings((prev) => ({ ...prev, theme }));
+  }, []);
+
+  const handleUpdateRelayConfig = useCallback((patch: Partial<RelayConfig>) => {
+    setRelayConfig((prev) => {
+      const next = { ...prev, ...patch };
+      saveRelayConfig(next);
+      return next;
+    });
   }, []);
 
   const loadAssetByMeta = useCallback(async (meta: CharacterAssetMeta): Promise<CharacterAsset | null> => {
@@ -719,6 +728,7 @@ export default function App() {
         onBindTaskId={setActiveCreatorTaskId}
         onClose={handleCloseCreator}
         onOpenSettings={() => setSettingsOpen(true)}
+        onUpdateRelayConfig={handleUpdateRelayConfig}
       />
 
       <RelaySettingsModal

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CharacterAsset, MotionStats } from '../../types/asset';
+import type { CharacterAsset, MotionStats, RelayConfig } from '../../types/asset';
 
 const mockMotionStats: MotionStats = {
   frameCount: 60,
@@ -15,11 +15,17 @@ const {
   mockExtractResampledFrames,
   mockWaitForPageVisible,
   mockSaveAssetToVault,
+  mockSubmitTurntableVideo,
+  mockPollTurntableVideo,
+  mockDownloadVideoBlob,
 } = vi.hoisted(() => ({
   mockAnalyzeVideoMotion: vi.fn(),
   mockExtractResampledFrames: vi.fn(),
   mockWaitForPageVisible: vi.fn(async () => {}),
   mockSaveAssetToVault: vi.fn(),
+  mockSubmitTurntableVideo: vi.fn(),
+  mockPollTurntableVideo: vi.fn(),
+  mockDownloadVideoBlob: vi.fn(),
 }));
 
 vi.mock('../../lib/frameExtractor', () => ({
@@ -31,6 +37,22 @@ vi.mock('../../lib/frameExtractor', () => ({
 vi.mock('../vaultStorage', () => ({
   saveAssetToVault: mockSaveAssetToVault,
   saveGeneratedPortrait: vi.fn(async () => {}),
+}));
+
+vi.mock('../relayClient', () => ({
+  CorsVideoDownloadError: class CorsVideoDownloadError extends Error {
+    directUrl: string;
+    constructor(msg: string, directUrl: string) {
+      super(msg);
+      this.name = 'CorsVideoDownloadError';
+      this.directUrl = directUrl;
+    }
+  },
+  submitTurntableVideo: mockSubmitTurntableVideo,
+  pollTurntableVideo: mockPollTurntableVideo,
+  downloadVideoBlob: mockDownloadVideoBlob,
+  editPortrait: vi.fn(),
+  generatePortrait: vi.fn(),
 }));
 
 import {
@@ -49,6 +71,9 @@ afterEach(() => {
   mockWaitForPageVisible.mockReset();
   mockWaitForPageVisible.mockImplementation(async () => {});
   mockSaveAssetToVault.mockReset();
+  mockSubmitTurntableVideo.mockReset();
+  mockPollTurntableVideo.mockReset();
+  mockDownloadVideoBlob.mockReset();
 });
 
 describe('BackgroundTaskQueue', () => {
@@ -348,5 +373,83 @@ describe('BackgroundTaskQueue', () => {
     expect(task.phase).toBe('failed');
     expect(task.statusText).toBe('抽帧入库失败');
     expect(task.error).toBe('decode boom');
+  });
+
+  it('startVideoGeneration uses task-level videoModel and videoResolution overrides over cfg defaults', async () => {
+    const fakeMp4 = new Blob([new Uint8Array(2048)], { type: 'video/mp4' });
+    mockSubmitTurntableVideo.mockResolvedValueOnce({
+      taskId: 'vid-override-1',
+    });
+    mockPollTurntableVideo.mockResolvedValueOnce(fakeMp4);
+    mockAnalyzeVideoMotion.mockResolvedValueOnce({
+      stats: mockMotionStats,
+      previewSnapshots: [{ frameIdx: 0, dataUrl: 'data:image/png;base64,AA==' }],
+    });
+    mockExtractResampledFrames.mockResolvedValueOnce({
+      frames: [new Blob([new Uint8Array([1, 2])], { type: 'image/webp' })],
+      width: 540,
+      height: 960,
+      preMatted: true,
+    });
+    mockSaveAssetToVault.mockResolvedValueOnce({
+      id: 'asset-override-1',
+      name: '模型覆盖测试',
+      style: 'realistic',
+      sourceType: 'text-to-3d',
+      frontImageUrl: 'blob:front',
+      frames: ['blob:f0'],
+      frameCount: 120,
+      width: 540,
+      height: 960,
+      loopStart: 0,
+      loopEnd: 59,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    const portraitBlob = new Blob([new Uint8Array([9, 8, 7])], { type: 'image/png' });
+    taskQueue.createBaseTask({
+      id: 't-model-override',
+      name: '模型覆盖测试',
+      step: 2,
+      phase: 'portrait_ready',
+      portraitBlob,
+      videoModel: 'vidu/vidu-q4',
+      videoResolution: '1080p',
+      videoSeconds: 5,
+    });
+
+    const cfg: RelayConfig = {
+      baseUrl: 'https://vibeshell.ai/v1',
+      apiKey: 'sk-test',
+      rememberKey: true,
+      imageModel: 'openai/gpt-image-2.6-sunburst',
+      imageEditModel: 'openai/gpt-image-2.6-sunburst',
+      imageApiMode: 'auto',
+      videoModel: 'muse/muse-video-2.0',
+      videoResolution: '720p',
+      videoAdapterPreset: 'json-first-last',
+      videoSubmitPath: '/v1/videos',
+      videoStatusPath: '/v1/videos/{id}',
+      videoContentPath: '/v1/videos/{id}/content',
+      videoRequestFormat: 'json',
+      firstFrameField: 'first_frame_image',
+      lastFrameField: 'last_frame_image',
+      corsProxyUrl: '',
+    };
+
+    taskQueue.startVideoGeneration('t-model-override', cfg);
+
+    await vi.waitFor(() => {
+      expect(mockSubmitTurntableVideo).toHaveBeenCalledTimes(1);
+    });
+
+    expect(mockSubmitTurntableVideo.mock.calls[0][0].videoModel).toBe('vidu/vidu-q4');
+    expect(mockSubmitTurntableVideo.mock.calls[0][1].resolution).toBe('1080p');
+    expect(mockSubmitTurntableVideo.mock.calls[0][1].seconds).toBe(5);
+    await vi.waitFor(() => {
+      expect(mockPollTurntableVideo).toHaveBeenCalledTimes(1);
+    });
+    expect(mockPollTurntableVideo.mock.calls[0][0].videoModel).toBe('vidu/vidu-q4');
   });
 });

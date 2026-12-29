@@ -311,6 +311,10 @@ export const en: Messages = {
   'creator.firstLastHint': 'Locks first and last frames to your front portrait and automatically builds the final 360° asset. For manual tweaks, download the source MP4 from the finished asset and use Import Video.',
   'creator.videoPromptHeading': '360° Rigid Turntable Prompt (anti-drift)',
   'creator.videoPromptHint': 'Treats the subject as a frozen statue rotating strictly one-way through 180° back view — prevents reversing or leg motion.',
+  'creator.videoModelLabel': 'Video Model',
+  'creator.videoResolutionLabel': 'Resolution',
+  'creator.videoDurationLabel': 'Duration',
+  'creator.customModelOption': '{model} (Custom)',
   'creator.secondsUnit': '{sec}s',
   'creator.videoRunningNote': 'Fully automatic in background: once generated, the video will be analyzed, matted, and saved straight to your vault.',
   'creator.corsBlockedTitle': 'Video generated, but the host blocked browser CORS download',
@@ -385,4 +389,7 @@ export const en: Messages = {
   'creator.zoomIn': 'Zoom In',
   'creator.tailNote': 'Safe to close — saves automatically to My Vault when finished',
   'creator.defaultUnsetModel': 'Not set',
+  'creator.waitPromoTitle': 'Bring this character to life in KomaRig while you wait?',
+  'creator.waitPromoDesc': 'Open sister app KomaRig with the same portrait & VibeShell Key for AI layer rigging and Galgame chat — current render keeps running.',
+  'creator.waitPromoCta': 'Open KomaRig',
 };

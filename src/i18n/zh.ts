@@ -309,6 +309,10 @@ export const zh = {
   'creator.firstLastHint': '同时锁定首帧与尾帧为同一张正面图，提交后将自动完成视频生成、旋转分析与透明抽帧入库；如需手动微调，可在成品右侧下载源视频后从「导入 360° 视频」重新处理。',
   'creator.videoPromptHeading': '360° 雕塑锁死提示词（防乱动）',
   'creator.videoPromptHint': '把人物当作完全静止的刚体雕塑，并强制单向匀速转满 360°（明确经过完整 180° 背面），严禁转到一半折返、往回摆动或人物乱动。',
+  'creator.videoModelLabel': '视频模型',
+  'creator.videoResolutionLabel': '分辨率',
+  'creator.videoDurationLabel': '时长',
+  'creator.customModelOption': '{model}（自定义）',
   'creator.secondsUnit': '{sec}秒',
   'creator.videoRunningNote': '全自动后台处理中：视频生成后会自动分析、去背抽帧并直接入库；你可随时关闭弹窗，完成后直接成为成品。',
   'creator.corsBlockedTitle': '视频已生成，但目标视频服务器拦截了浏览器跨域读取（CORS）',
@@ -383,6 +387,9 @@ export const zh = {
   'creator.zoomIn': '放大',
   'creator.tailNote': '可关闭弹窗在后台继续抽帧入库，完成后自动加入左侧「我的藏馆」',
   'creator.defaultUnsetModel': '未配置',
+  'creator.waitPromoTitle': '后台渲染期间，顺便让 Ta 在 KomaRig 动起来聊天？',
+  'creator.waitPromoDesc': '打开姐妹工具 KomaRig，用同一张立绘 + 同一个 VibeShell Key 拆件绑骨并开启 Galgame 对话（新标签页打开，当前渲染不受影响）。',
+  'creator.waitPromoCta': '去 KomaRig 玩',
 } as const;
 
 export type MessageKey = keyof typeof zh;

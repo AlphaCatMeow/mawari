@@ -311,6 +311,10 @@ export const ja: Messages = {
   'creator.firstLastHint': '開始・終了フレームを同じ正面画像に固定し、動画生成から透過フレーム保存まで自動完了します。手動調整したい場合は完成後に元動画を保存し「動画読込」から再処理できます。',
   'creator.videoPromptHeading': '360° 固定ターンテーブル指示（ブレ防止）',
   'creator.videoPromptHint': '被写体を静止したフィギュア扱いし、一方向のみ 180° 背面を通って 360° 回転させます。',
+  'creator.videoModelLabel': '動画モデル',
+  'creator.videoResolutionLabel': '解像度',
+  'creator.videoDurationLabel': '長さ',
+  'creator.customModelOption': '{model}（カスタム）',
   'creator.secondsUnit': '{sec}秒',
   'creator.videoRunningNote': 'バックグラウンドで自動処理中：動画生成後、解析・背景透過・保存まで自動で行われます。',
   'creator.corsBlockedTitle': '動画は生成済みですが、CORS 制限でブラウザから直接取得できません',
@@ -385,4 +389,7 @@ export const ja: Messages = {
   'creator.zoomIn': '拡大',
   'creator.tailNote': '閉じてもバックグラウンドで保存され、完了後にマイコレクションへ追加されます',
   'creator.defaultUnsetModel': '未設定',
+  'creator.waitPromoTitle': '生成を待つ間に KomaRig で動かして会話してみませんか？',
+  'creator.waitPromoDesc': '姉妹アプリ KomaRig なら同じ立ち絵＆VibeShell キーで AI パーツ分解・Live2D 風リギング＆会話が可能（別タブで開くため処理は継続します）。',
+  'creator.waitPromoCta': 'KomaRig を開く',
 };

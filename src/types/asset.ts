@@ -212,6 +212,7 @@ export interface CreationTask {
   // Step 2
   videoPromptMode: 'frozen-turntable';
   videoPrompt: string;
+  videoModel?: string;
   videoSeconds: 5 | 6 | 8 | 10;
   videoResolution: VideoResolution;
   remoteTaskId?: string;

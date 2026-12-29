@@ -44,6 +44,7 @@ interface PersistedRemoteVideoTask {
   remoteTaskId: string;
   videoPrompt: string;
   videoPromptMode: TurntablePromptMode;
+  videoModel?: string;
   videoSeconds: 5 | 6 | 8 | 10;
   videoResolution?: VideoResolution;
   startedAt: number;
@@ -156,6 +157,7 @@ class BackgroundTaskQueue {
             remoteTaskId: t.remoteTaskId,
             videoPrompt: t.videoPrompt,
             videoPromptMode: t.videoPromptMode,
+            videoModel: t.videoModel,
             videoSeconds: t.videoSeconds,
             videoResolution: t.videoResolution,
             startedAt: t.startedAt || t.createdAt,
@@ -206,6 +208,7 @@ class BackgroundTaskQueue {
           error: `检测到上次未完成的视频任务（${item.remoteTaskId}），点击「继续轮询」恢复进度。`,
           videoPromptMode: 'frozen-turntable',
           videoPrompt: item.videoPrompt || DEFAULT_TURNTABLE_VIDEO_PROMPT,
+          videoModel: item.videoModel,
           videoSeconds: item.videoSeconds || 6,
           videoResolution: item.videoResolution === '1080p' ? '1080p' : '720p',
           remoteTaskId: item.remoteTaskId,
@@ -750,6 +753,12 @@ class BackgroundTaskQueue {
     const task = this.tasks.get(taskId);
     if (!task || !task.portraitBlob) return;
 
+    const effectiveModel = (task.videoModel || cfg.videoModel).trim();
+    const effectiveCfg: RelayConfig =
+      effectiveModel && effectiveModel !== cfg.videoModel
+        ? { ...cfg, videoModel: effectiveModel }
+        : cfg;
+
     const startedAt = Date.now();
     this.patchTask(taskId, {
       step: 2,
@@ -758,6 +767,7 @@ class BackgroundTaskQueue {
       statusText: '正在提交 360° 视频任务...',
       elapsedSec: 0,
       startedAt,
+      videoModel: effectiveModel,
       autoFinish: true,
       corsFallbackUrl: undefined,
       error: undefined,
@@ -767,12 +777,12 @@ class BackgroundTaskQueue {
     const portraitBlob = task.portraitBlob;
     const prompt = task.videoPrompt;
     const seconds = task.videoSeconds;
-    const resolution: VideoResolution = task.videoResolution || cfg.videoResolution || '720p';
+    const resolution: VideoResolution = task.videoResolution || effectiveCfg.videoResolution || '720p';
 
     (async () => {
       try {
         const submitted = await submitTurntableVideo(
-          cfg,
+          effectiveCfg,
           {
             prompt,
             firstFrame: portraitBlob,
@@ -792,7 +802,7 @@ class BackgroundTaskQueue {
             remoteTaskId: submitted.taskId,
           });
           const mp4 = await downloadVideoBlob(
-            cfg,
+            effectiveCfg,
             { videoUrl: submitted.immediateVideoUrl },
             ctrl.signal
           );
@@ -808,7 +818,7 @@ class BackgroundTaskQueue {
         });
 
         const mp4 = await pollTurntableVideo(
-          cfg,
+          effectiveCfg,
           submitted.taskId,
           startedAt,
           (st) => {
