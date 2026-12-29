@@ -16,6 +16,7 @@ import {
 import {
   hasRelayCredentials,
   loadRelayConfig,
+  saveRelayConfig,
 } from './services/relayConfig';
 import {
   deleteAssetFromVault,
@@ -95,18 +96,34 @@ export default function App() {
 
   const [isExporting, setIsExporting] = useState(false);
   const [isDragOverWindow, setIsDragOverWindow] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    actionLabel?: string;
+    onAction?: () => void;
+  } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   const stageRef = useRef<Stage3DViewportHandle>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef(0);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => {
-      setToast((curr) => (curr === msg ? null : curr));
-    }, 3200);
-  }, []);
+  const showToast = useCallback(
+    (msg: string, action?: { label: string; onClick: () => void }) => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      setToast({
+        message: msg,
+        actionLabel: action?.label,
+        onAction: action?.onClick,
+      });
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast(null);
+        toastTimerRef.current = null;
+      }, action ? 5500 : 3200);
+    },
+    []
+  );
 
   const refreshVaultMetas = useCallback(async () => {
     const list = await listAssetsMeta();
@@ -151,6 +168,14 @@ export default function App() {
 
   const handleThemeChange = useCallback((theme: StageThemeId) => {
     setSettings((prev) => ({ ...prev, theme }));
+  }, []);
+
+  const handleUpdateRelayConfig = useCallback((patch: Partial<RelayConfig>) => {
+    setRelayConfig((prev) => {
+      const next = { ...prev, ...patch };
+      saveRelayConfig(next);
+      return next;
+    });
   }, []);
 
   const loadAssetByMeta = useCallback(async (meta: CharacterAssetMeta): Promise<CharacterAsset | null> => {
@@ -264,8 +289,21 @@ export default function App() {
           setActiveAsset(saved);
           setActiveAssetId(saved.id);
           setMode('stage');
+          showToast(t('app.assetSaved', { name: saved.name }));
+        } else {
+          showToast(t('app.assetSaved', { name: saved.name }), {
+            label: t('app.viewNow'),
+            onClick: () => {
+              setCreatorOpen(false);
+              setActiveCreatorTaskId(null);
+              setActiveAsset(saved);
+              setActiveAssetId(saved.id);
+              setMode('stage');
+              setMobileSheet('none');
+              setToast(null);
+            },
+          });
         }
-        showToast(t('app.assetSaved', { name: saved.name }));
       },
     });
   }, [refreshVaultMetas, showToast, t]);
@@ -690,6 +728,7 @@ export default function App() {
         onBindTaskId={setActiveCreatorTaskId}
         onClose={handleCloseCreator}
         onOpenSettings={() => setSettingsOpen(true)}
+        onUpdateRelayConfig={handleUpdateRelayConfig}
       />
 
       <RelaySettingsModal
@@ -704,8 +743,21 @@ export default function App() {
 
       {/* Toast Notification (positioned below top bar so it never blocks bottom dock) */}
       {toast && (
-        <div className="fixed top-[60px] sm:top-[68px] left-1/2 -translate-x-1/2 z-[70] max-w-[92vw] px-4 py-2 rounded-full bg-[#1E2B4F]/95 text-white text-xs font-semibold shadow-xl border border-white/10 backdrop-blur-sm pointer-events-none truncate">
-          {toast}
+        <div
+          className={`fixed top-[60px] sm:top-[68px] left-1/2 -translate-x-1/2 z-[70] max-w-[92vw] px-4 py-2 rounded-full bg-[#1E2B4F]/95 text-white text-xs font-semibold shadow-xl border border-white/10 backdrop-blur-sm flex items-center gap-2.5 ${
+            toast.actionLabel ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
+        >
+          <span className="truncate">{toast.message}</span>
+          {toast.actionLabel && toast.onAction && (
+            <button
+              type="button"
+              onClick={toast.onAction}
+              className="px-2.5 py-0.5 rounded-full bg-[#1A7F74] hover:bg-[#156960] text-white text-[11px] font-bold cursor-pointer shrink-0 transition"
+            >
+              {toast.actionLabel}
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -55,6 +55,7 @@ export interface VideoModelCapabilities {
   supportedResolutions: VideoResolution[];
   supportedDurations?: number[];
   supportsLastFrame?: boolean;
+  pricingPerSec?: Partial<Record<VideoResolution, number>>;
 }
 
 export interface VideoModelSuggestion {
@@ -67,16 +68,16 @@ export interface VideoModelSuggestion {
 }
 
 export const VIDEO_MODEL_SUGGESTIONS: VideoModelSuggestion[] = [
-  { id: 'muse/muse-video-2.0', label: 'muse/muse-video-2.0', lastFrameHint: 'yes', priceHint: '默认推荐 · 720p ~$0.08/s', supportedResolutions: ['720p'] },
-  { id: 'vibeshell/pi-h3', label: 'vibeshell/pi-h3', lastFrameHint: 'yes', priceHint: 'VibeShell pi-H3 1.5 · 720p ~$0.10/s', supportedResolutions: ['720p'] },
-  { id: 'kling/kling-4.0-flash', label: 'kling/kling-4.0-flash', lastFrameHint: 'yes', priceHint: 'Kling 4.0 Flash · 720p ~$0.085/s', supportedResolutions: ['720p'] },
-  { id: 'vidu/vidu-q4', label: 'vidu/vidu-q4', lastFrameHint: 'yes', priceHint: 'Vidu Q4 · 720p/1080p ~$0.076/s', supportedResolutions: ['720p', '1080p'] },
-  { id: 'google/omni-1.2-flash', label: 'google/omni-1.2-flash', lastFrameHint: 'yes', priceHint: 'Google Omni 1.2 Flash · 720p/1080p ~$0.07/s', supportedResolutions: ['720p', '1080p'] },
-  { id: 'pixverse/pixverse-v7', label: 'pixverse/pixverse-v7', lastFrameHint: 'yes', priceHint: 'PixVerse V7 · 720p/1080p ~$0.071/s', supportedResolutions: ['720p', '1080p'] },
-  { id: 'alibaba/happywan-prime', label: 'alibaba/happywan-prime', lastFrameHint: 'yes', priceHint: 'Alibaba HappyWan Prime · 720p/1080p ~$0.14/s', supportedResolutions: ['720p', '1080p'] },
-  { id: 'kling/kling-4.5-preview', label: 'kling/kling-4.5-preview', lastFrameHint: 'yes', priceHint: 'Kling 4.5 Preview · 1080p ~$0.225/s', supportedResolutions: ['1080p'] },
-  { id: 'alibaba/wan-3.0', label: 'alibaba/wan-3.0', lastFrameHint: 'maybe', priceHint: 'Alibaba Wan 3.0 · 720p/1080p ~$0.10/s', supportedResolutions: ['720p', '1080p'] },
-  { id: 'kling/kling-4.0', label: 'kling/kling-4.0', lastFrameHint: 'maybe', priceHint: 'Kling 4.0 · 720p/1080p ~$0.145/s', supportedResolutions: ['720p', '1080p'] },
+  { id: 'muse/muse-video-2.0', label: 'muse/muse-video-2.0', lastFrameHint: 'yes', priceHint: '默认推荐 · 720p ~$0.05/s', supportedResolutions: ['720p'] },
+  { id: 'vibeshell/pi-h3', label: 'vibeshell/pi-h3', lastFrameHint: 'yes', priceHint: 'VibeShell pi-H3 1.5 · 720p ~$0.05/s · 1080p ~$0.12/s', supportedResolutions: ['720p', '1080p'] },
+  { id: 'kling/kling-4.0-flash', label: 'kling/kling-4.0-flash', lastFrameHint: 'yes', priceHint: 'Kling 4.0 Flash · 720p ~$0.102/s', supportedResolutions: ['720p'] },
+  { id: 'vidu/vidu-q4', label: 'vidu/vidu-q4', lastFrameHint: 'yes', priceHint: 'Vidu Q4 · 720p ~$0.091/s · 1080p ~$0.115/s', supportedResolutions: ['720p', '1080p'] },
+  { id: 'google/omni-1.2-flash', label: 'google/omni-1.2-flash', lastFrameHint: 'yes', priceHint: 'Google Omni 1.2 Flash · 720p ~$0.07/s · 1080p ~$0.104/s', supportedResolutions: ['720p', '1080p'] },
+  { id: 'pixverse/pixverse-v7', label: 'pixverse/pixverse-v7', lastFrameHint: 'yes', priceHint: 'PixVerse V7 · 720p ~$0.085/s · 1080p ~$0.17/s', supportedResolutions: ['720p', '1080p'] },
+  { id: 'alibaba/happywan-prime', label: 'alibaba/happywan-prime', lastFrameHint: 'yes', priceHint: 'Alibaba HappyWan Prime · 720p ~$0.14/s · 1080p ~$0.28/s', supportedResolutions: ['720p', '1080p'] },
+  { id: 'kling/kling-4.5-preview', label: 'kling/kling-4.5-preview', lastFrameHint: 'yes', priceHint: 'Kling 4.5 Preview · 1080p ~$0.265/s', supportedResolutions: ['1080p'] },
+  { id: 'alibaba/wan-3.0', label: 'alibaba/wan-3.0', lastFrameHint: 'maybe', priceHint: 'Alibaba Wan 3.0 · 720p ~$0.10/s · 1080p ~$0.20/s', supportedResolutions: ['720p', '1080p'] },
+  { id: 'kling/kling-4.0', label: 'kling/kling-4.0', lastFrameHint: 'maybe', priceHint: 'Kling 4.0 · 720p ~$0.171/s · 1080p ~$0.255/s', supportedResolutions: ['720p', '1080p'] },
 ];
 
 /**
@@ -120,10 +121,23 @@ export function parseVideoModelCapabilities(raw: any): VideoModelCapabilities {
     supportsLastFrame = raw.supported_frame_images.includes('last_frame');
   }
 
+  const pricingPerSec: Partial<Record<VideoResolution, number>> = {};
+  if (raw?.pricing_skus && typeof raw.pricing_skus === 'object') {
+    for (const [key, val] of Object.entries(raw.pricing_skus)) {
+      const lower = key.toLowerCase();
+      if (lower !== 'duration_seconds_720p' && lower !== 'duration_seconds_1080p') continue;
+      const n = Number(val);
+      if (Number.isFinite(n) && n > 0) {
+        pricingPerSec[lower === 'duration_seconds_720p' ? '720p' : '1080p'] = n;
+      }
+    }
+  }
+
   return {
     supportedResolutions,
     ...(supportedDurations ? { supportedDurations } : {}),
     ...(supportsLastFrame !== undefined ? { supportsLastFrame } : {}),
+    ...(Object.keys(pricingPerSec).length > 0 ? { pricingPerSec } : {}),
   };
 }
 

@@ -44,6 +44,7 @@ interface PersistedRemoteVideoTask {
   remoteTaskId: string;
   videoPrompt: string;
   videoPromptMode: TurntablePromptMode;
+  videoModel?: string;
   videoSeconds: 5 | 6 | 8 | 10;
   videoResolution?: VideoResolution;
   startedAt: number;
@@ -156,6 +157,7 @@ class BackgroundTaskQueue {
             remoteTaskId: t.remoteTaskId,
             videoPrompt: t.videoPrompt,
             videoPromptMode: t.videoPromptMode,
+            videoModel: t.videoModel,
             videoSeconds: t.videoSeconds,
             videoResolution: t.videoResolution,
             startedAt: t.startedAt || t.createdAt,
@@ -206,6 +208,7 @@ class BackgroundTaskQueue {
           error: `检测到上次未完成的视频任务（${item.remoteTaskId}），点击「继续轮询」恢复进度。`,
           videoPromptMode: 'frozen-turntable',
           videoPrompt: item.videoPrompt || DEFAULT_TURNTABLE_VIDEO_PROMPT,
+          videoModel: item.videoModel,
           videoSeconds: item.videoSeconds || 6,
           videoResolution: item.videoResolution === '1080p' ? '1080p' : '720p',
           remoteTaskId: item.remoteTaskId,
@@ -217,6 +220,7 @@ class BackgroundTaskQueue {
           blendSubframes: false,
           extractCutoutEnabled: true,
           extractCutoutTolerance: 14,
+          autoFinish: true,
         });
       }
       if (list.length > 0) this.emit();
@@ -401,6 +405,7 @@ class BackgroundTaskQueue {
       extractCutoutEnabled: true,
       extractCutoutTolerance: 14,
       reverseSpin: false,
+      autoFinish: false,
       ...input,
       name: input.name.trim() || `新角色 ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`,
     };
@@ -748,6 +753,12 @@ class BackgroundTaskQueue {
     const task = this.tasks.get(taskId);
     if (!task || !task.portraitBlob) return;
 
+    const effectiveModel = (task.videoModel || cfg.videoModel).trim();
+    const effectiveCfg: RelayConfig =
+      effectiveModel && effectiveModel !== cfg.videoModel
+        ? { ...cfg, videoModel: effectiveModel }
+        : cfg;
+
     const startedAt = Date.now();
     this.patchTask(taskId, {
       step: 2,
@@ -756,6 +767,8 @@ class BackgroundTaskQueue {
       statusText: '正在提交 360° 视频任务...',
       elapsedSec: 0,
       startedAt,
+      videoModel: effectiveModel,
+      autoFinish: true,
       corsFallbackUrl: undefined,
       error: undefined,
     });
@@ -764,12 +777,12 @@ class BackgroundTaskQueue {
     const portraitBlob = task.portraitBlob;
     const prompt = task.videoPrompt;
     const seconds = task.videoSeconds;
-    const resolution: VideoResolution = task.videoResolution || cfg.videoResolution || '720p';
+    const resolution: VideoResolution = task.videoResolution || effectiveCfg.videoResolution || '720p';
 
     (async () => {
       try {
         const submitted = await submitTurntableVideo(
-          cfg,
+          effectiveCfg,
           {
             prompt,
             firstFrame: portraitBlob,
@@ -789,7 +802,7 @@ class BackgroundTaskQueue {
             remoteTaskId: submitted.taskId,
           });
           const mp4 = await downloadVideoBlob(
-            cfg,
+            effectiveCfg,
             { videoUrl: submitted.immediateVideoUrl },
             ctrl.signal
           );
@@ -805,7 +818,7 @@ class BackgroundTaskQueue {
         });
 
         const mp4 = await pollTurntableVideo(
-          cfg,
+          effectiveCfg,
           submitted.taskId,
           startedAt,
           (st) => {
@@ -867,6 +880,7 @@ class BackgroundTaskQueue {
       progress: -1,
       statusText: '正在恢复视频任务轮询...',
       startedAt,
+      autoFinish: true,
       error: undefined,
     });
     const ctrl = this.resetController(taskId);
@@ -927,11 +941,12 @@ class BackgroundTaskQueue {
     videoName: string,
     signal: AbortSignal
   ) {
+    const autoFinish = Boolean(this.tasks.get(taskId)?.autoFinish);
     this.patchTask(taskId, {
-      step: 3,
+      step: autoFinish ? 2 : 3,
       phase: 'analyzing_video',
       progress: 0,
-      statusText: '正在扫描视频运动...',
+      statusText: autoFinish ? '正在分析 360° 旋转...' : '正在扫描视频运动...',
       videoBlob,
       videoName,
       motionStats: undefined,
@@ -949,7 +964,9 @@ class BackgroundTaskQueue {
         });
       });
       if (signal.aborted || !this.tasks.has(taskId)) return;
-      this.patchTask(taskId, { statusText: '正在扫描视频运动...' });
+      this.patchTask(taskId, {
+        statusText: autoFinish ? '正在分析 360° 旋转...' : '正在扫描视频运动...',
+      });
 
       const res = await this.withVideoDecoderLock(
         taskId,
@@ -971,7 +988,27 @@ class BackgroundTaskQueue {
       if (signal.aborted || !this.tasks.has(taskId)) return;
       const detected = detectLoop(res.stats);
       const shouldReverse = (res.stats.meanHorizontalShift ?? 0) > 0.08;
+      const shouldAutoFinish = Boolean(this.tasks.get(taskId)?.autoFinish);
+      if (shouldAutoFinish) {
+        const targetFrames = this.tasks.get(taskId)?.targetFrames || 120;
+        this.patchTask(taskId, {
+          step: 2,
+          phase: 'extracting_frames',
+          progress: 0,
+          statusText: `正在抽取 ${targetFrames} 帧...`,
+          motionStats: res.stats,
+          loopInfo: detected,
+          manualStart: detected.start,
+          manualEnd: detected.end,
+          reverseSpin: shouldReverse,
+          previewSnapshots: res.previewSnapshots,
+          error: undefined,
+        });
+        await this.runExtractAndSaveForTask(taskId, signal);
+        return;
+      }
       const updated = this.patchTask(taskId, {
+        step: 3,
         phase: 'ready_to_extract',
         progress: 100,
         statusText: '视频就绪，点此确认入库',
@@ -1036,6 +1073,7 @@ class BackgroundTaskQueue {
         statusText: '正在准备扫描视频...',
         videoBlob,
         videoName: fileName,
+        autoFinish: false,
       });
 
     if (existing) {
@@ -1043,6 +1081,7 @@ class BackgroundTaskQueue {
         name: opts?.name?.trim() || existing.name,
         style: opts?.style || existing.style,
         sourceType: opts?.sourceType || existing.sourceType,
+        autoFinish: false,
       });
     }
 
@@ -1054,10 +1093,17 @@ class BackgroundTaskQueue {
   startExtractAndSave(taskId: string) {
     const task = this.tasks.get(taskId);
     if (!task || !task.videoBlob || !task.motionStats) return;
+    const ctrl = this.resetController(taskId);
+    void this.runExtractAndSaveForTask(taskId, ctrl.signal);
+  }
+
+  private async runExtractAndSaveForTask(taskId: string, signal: AbortSignal) {
+    const task = this.tasks.get(taskId);
+    if (!task || !task.videoBlob || !task.motionStats) return;
 
     const loopInfo = detectLoop(task.motionStats, task.manualStart, task.manualEnd);
     this.patchTask(taskId, {
-      step: 3,
+      step: task.autoFinish ? 2 : 3,
       phase: 'extracting_frames',
       progress: 0,
       statusText: `正在抽取 ${task.targetFrames} 帧...`,
@@ -1065,95 +1111,92 @@ class BackgroundTaskQueue {
       error: undefined,
     });
 
-    const ctrl = this.resetController(taskId);
     const snapshotTask = this.tasks.get(taskId)!;
 
-    (async () => {
-      try {
-        await waitForPageVisible(ctrl.signal, () => {
-          if (ctrl.signal.aborted || !this.tasks.has(taskId)) return;
-          this.patchTask(taskId, {
-            statusText: '切回页面后自动继续抽帧...',
-          });
-        });
-        if (ctrl.signal.aborted || !this.tasks.has(taskId)) return;
+    try {
+      await waitForPageVisible(signal, () => {
+        if (signal.aborted || !this.tasks.has(taskId)) return;
         this.patchTask(taskId, {
-          statusText: `正在抽取 ${snapshotTask.targetFrames} 帧...`,
+          statusText: '切回页面后自动继续抽帧...',
         });
+      });
+      if (signal.aborted || !this.tasks.has(taskId)) return;
+      this.patchTask(taskId, {
+        statusText: `正在抽取 ${snapshotTask.targetFrames} 帧...`,
+      });
 
-        const rawFrameFloats = motionResample(
-          snapshotTask.motionStats!,
-          loopInfo.start,
-          loopInfo.end,
-          snapshotTask.targetFrames
-        );
-        const frameFloats = orderTurntableFrames(
-          rawFrameFloats,
-          Boolean(snapshotTask.reverseSpin)
-        );
-        const extracted = await this.withVideoDecoderLock(
-          taskId,
-          () =>
-            extractResampledFrames(
-              snapshotTask.videoBlob!,
-              snapshotTask.motionStats!.fps,
-              frameFloats,
-              {
-                width: 540,
-                quality: snapshotTask.webpQuality,
-                blend: snapshotTask.blendSubframes,
-                cutout: snapshotTask.extractCutoutEnabled,
-                cutoutTolerance: snapshotTask.extractCutoutTolerance,
-              },
-              (ratio) => {
-                if (ctrl.signal.aborted || !this.tasks.has(taskId)) return;
-                this.patchTask(taskId, {
-                  progress: Math.round(ratio * 100),
-                  statusText: `抽取帧 ${Math.round(ratio * 100)}%`,
-                });
-              },
-              ctrl.signal
-            ),
-          ctrl.signal
-        );
-        if (ctrl.signal.aborted || !this.tasks.has(taskId)) return;
+      const rawFrameFloats = motionResample(
+        snapshotTask.motionStats!,
+        loopInfo.start,
+        loopInfo.end,
+        snapshotTask.targetFrames
+      );
+      const frameFloats = orderTurntableFrames(
+        rawFrameFloats,
+        Boolean(snapshotTask.reverseSpin)
+      );
+      const extracted = await this.withVideoDecoderLock(
+        taskId,
+        () =>
+          extractResampledFrames(
+            snapshotTask.videoBlob!,
+            snapshotTask.motionStats!.fps,
+            frameFloats,
+            {
+              width: 540,
+              quality: snapshotTask.webpQuality,
+              blend: snapshotTask.blendSubframes,
+              cutout: snapshotTask.extractCutoutEnabled,
+              cutoutTolerance: snapshotTask.extractCutoutTolerance,
+            },
+            (ratio) => {
+              if (signal.aborted || !this.tasks.has(taskId)) return;
+              this.patchTask(taskId, {
+                progress: Math.round(ratio * 100),
+                statusText: `抽取帧 ${Math.round(ratio * 100)}%`,
+              });
+            },
+            signal
+          ),
+        signal
+      );
+      if (signal.aborted || !this.tasks.has(taskId)) return;
 
-        const saved = await saveAssetToVault({
-          name: snapshotTask.name || '新角色',
-          style: snapshotTask.style,
-          sourceType: snapshotTask.sourceType,
-          prompt:
-            snapshotTask.entryTab === 'text'
-              ? buildTextToPortraitPrompt(snapshotTask.style, snapshotTask.description)
-              : undefined,
-          frames: extracted.frames,
-          frontBlob: snapshotTask.portraitBlob || extracted.frames[0],
-          videoBlob: snapshotTask.videoBlob,
-          width: extracted.width,
-          height: extracted.height,
-          loopStart: loopInfo.start,
-          loopEnd: loopInfo.end,
-          totalFrames: snapshotTask.motionStats!.frameCount,
-          tailStatic: loopInfo.tailStatic,
-          closureGap: loopInfo.closureGap,
-          closureQuality: loopInfo.closureQuality,
-          preMatted: extracted.preMatted,
-          cutoutEnabled: snapshotTask.extractCutoutEnabled,
-          cutoutTolerance: snapshotTask.extractCutoutTolerance,
-        });
+      const saved = await saveAssetToVault({
+        name: snapshotTask.name || '新角色',
+        style: snapshotTask.style,
+        sourceType: snapshotTask.sourceType,
+        prompt:
+          snapshotTask.entryTab === 'text'
+            ? buildTextToPortraitPrompt(snapshotTask.style, snapshotTask.description)
+            : undefined,
+        frames: extracted.frames,
+        frontBlob: snapshotTask.portraitBlob || extracted.frames[0],
+        videoBlob: snapshotTask.videoBlob,
+        width: extracted.width,
+        height: extracted.height,
+        loopStart: loopInfo.start,
+        loopEnd: loopInfo.end,
+        totalFrames: snapshotTask.motionStats!.frameCount,
+        tailStatic: loopInfo.tailStatic,
+        closureGap: loopInfo.closureGap,
+        closureQuality: loopInfo.closureQuality,
+        preMatted: extracted.preMatted,
+        cutoutEnabled: snapshotTask.extractCutoutEnabled,
+        cutoutTolerance: snapshotTask.extractCutoutTolerance,
+      });
 
-        this.removeTaskCleanup(taskId);
-        this.callbacks.onAssetSaved?.(saved, taskId);
-      } catch (err: any) {
-        if (err?.name === 'AbortError' || !this.tasks.has(taskId)) return;
-        this.patchTask(taskId, {
-          phase: 'failed',
-          progress: 0,
-          statusText: '抽帧入库失败',
-          error: err?.message || '抽帧保存失败',
-        });
-      }
-    })();
+      this.removeTaskCleanup(taskId);
+      this.callbacks.onAssetSaved?.(saved, taskId);
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || !this.tasks.has(taskId)) return;
+      this.patchTask(taskId, {
+        phase: 'failed',
+        progress: 0,
+        statusText: '抽帧入库失败',
+        error: err?.message || '抽帧保存失败',
+      });
+    }
   }
 
   private removeTaskCleanup(taskId: string) {

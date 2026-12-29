@@ -45,6 +45,7 @@ import {
 import { detectLoop, smooth } from '../lib/motionAnalyzer';
 import { cutoutCanvasFrameSafe, flattenPortraitToPureWhite } from '../lib/localMatting';
 import {
+  VIDEO_MODEL_SUGGESTIONS,
   type VideoModelCapabilities,
   coerceDurationForModel,
   coerceResolutionForModel,
@@ -65,6 +66,64 @@ import {
 import { getLocalizedPresetName, useI18n } from '../i18n';
 
 export type CreatorEntryTab = 'text' | 'photo' | 'video';
+
+const WaitingSisterPromoCard: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
+  const { t } = useI18n();
+  if (compact) {
+    return (
+      <div
+        data-testid="creator-wait-promo-card"
+        className="mt-2 w-full max-w-[260px] mx-auto rounded-xl border border-[#254EDB]/25 bg-[#EEF2FD]/85 p-2.5 flex flex-col items-center text-center gap-2"
+      >
+        <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#1E3A8A] leading-snug">
+          <Sparkles className="w-3.5 h-3.5 text-[#254EDB] shrink-0" />
+          <span>{t('creator.waitPromoTitle')}</span>
+        </div>
+        <p className="text-[10px] text-[#3B4F9A] leading-snug">
+          {t('creator.waitPromoDesc')}
+        </p>
+        <a
+          href="https://koma.vibeshell.ai/?from=mawari&slot=wait_card"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 rounded-lg bg-[#254EDB] hover:bg-[#1D40BC] px-2.5 py-1 text-[10.5px] font-semibold text-white shadow-xs transition whitespace-nowrap"
+        >
+          {t('creator.waitPromoCta')}
+          <ExternalLink className="w-3 h-3" />
+        </a>
+      </div>
+    );
+  }
+  return (
+    <div
+      data-testid="creator-wait-promo-card"
+      className="rounded-xl border border-[#254EDB]/25 bg-[#EEF2FD]/85 px-3 py-2.5 flex items-center justify-between gap-2.5 flex-wrap sm:flex-nowrap"
+    >
+      <div className="flex items-start gap-2 min-w-0">
+        <div className="w-7 h-7 rounded-lg bg-[#254EDB]/12 text-[#254EDB] flex items-center justify-center shrink-0 mt-0.5">
+          <Sparkles className="w-3.5 h-3.5" />
+        </div>
+        <div className="min-w-0">
+          <div className="text-[11.5px] font-bold text-[#1E3A8A] leading-snug">
+            {t('creator.waitPromoTitle')}
+          </div>
+          <p className="text-[10.5px] text-[#3B4F9A] mt-0.5 leading-snug">
+            {t('creator.waitPromoDesc')}
+          </p>
+        </div>
+      </div>
+      <a
+        href="https://koma.vibeshell.ai/?from=mawari&slot=wait_card"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1 rounded-lg bg-[#254EDB] hover:bg-[#1D40BC] px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-xs transition shrink-0 whitespace-nowrap"
+      >
+        {t('creator.waitPromoCta')}
+        <ExternalLink className="w-3 h-3" />
+      </a>
+    </div>
+  );
+};
 
 const CutoutPreviewThumb: React.FC<{ dataUrl: string; tolerance: number }> = ({
   dataUrl,
@@ -120,6 +179,7 @@ interface CreatorModalProps {
   onBindTaskId: (taskId: string | null) => void;
   onClose: () => void;
   onOpenSettings: () => void;
+  onUpdateRelayConfig?: (patch: Partial<RelayConfig>) => void;
 }
 
 const MotionSparkline: React.FC<{
@@ -184,6 +244,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
   onBindTaskId,
   onClose,
   onOpenSettings,
+  onUpdateRelayConfig,
 }) => {
   const { t, locale } = useI18n();
   const activeTask = useMemo(
@@ -238,9 +299,43 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
     };
   }, [open, relayConfig.baseUrl, relayConfig.apiKey, relayConfig.corsProxyUrl]);
 
+  const selectedVideoModel = activeTask?.videoModel || relayConfig.videoModel;
   const currentVideoModelCaps = useMemo(
-    () => getVideoModelCapabilities(relayConfig.videoModel, remoteVideoCaps),
-    [relayConfig.videoModel, remoteVideoCaps]
+    () => getVideoModelCapabilities(selectedVideoModel, remoteVideoCaps),
+    [selectedVideoModel, remoteVideoCaps]
+  );
+  const selectedVideoSuggestion = useMemo(
+    () => VIDEO_MODEL_SUGGESTIONS.find((m) => m.id === selectedVideoModel) || null,
+    [selectedVideoModel]
+  );
+
+  const handleSelectVideoModel = useCallback(
+    (nextModel: string) => {
+      if (!activeTask) return;
+      const nextCaps = getVideoModelCapabilities(nextModel, remoteVideoCaps);
+      const curRes = activeTask.videoResolution || relayConfig.videoResolution || '720p';
+      const nextRes = coerceResolutionForModel(curRes, nextCaps);
+      const nextSec = coerceDurationForModel(activeTask.videoSeconds, nextCaps);
+      taskQueue.updateTaskFields(activeTask.id, {
+        videoModel: nextModel,
+        videoResolution: nextRes,
+        videoSeconds: nextSec,
+      });
+      onUpdateRelayConfig?.({
+        videoModel: nextModel,
+        videoResolution: nextRes,
+      });
+    },
+    [activeTask, remoteVideoCaps, relayConfig.videoResolution, onUpdateRelayConfig]
+  );
+
+  const handleSelectVideoResolution = useCallback(
+    (res: '720p' | '1080p') => {
+      if (!activeTask) return;
+      taskQueue.updateTaskFields(activeTask.id, { videoResolution: res });
+      onUpdateRelayConfig?.({ videoResolution: res });
+    },
+    [activeTask, onUpdateRelayConfig]
   );
 
   useEffect(() => {
@@ -782,35 +877,51 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                 )}
               </div>
               <div className="flex items-center gap-1 sm:gap-1.5 mt-0.5 text-[10px] sm:text-[10.5px] overflow-x-auto no-scrollbar">
-                {[
-                  { n: 1 as const, label: t('creator.step1') },
-                  { n: 2 as const, label: t('creator.step2') },
-                  { n: 3 as const, label: t('creator.step3') },
-                ].map((s, idx) => (
-                  <React.Fragment key={s.n}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!activeTask) return;
-                        if (s.n === 1) taskQueue.updateTaskFields(activeTask.id, { step: 1 });
-                        if (s.n === 2 && activeTask.portraitBlob)
-                          taskQueue.updateTaskFields(activeTask.id, { step: 2 });
-                        if (s.n === 3 && activeTask.videoBlob)
-                          taskQueue.updateTaskFields(activeTask.id, { step: 3 });
-                      }}
-                      className={`font-bold cursor-pointer whitespace-nowrap ${
-                        step === s.n
-                          ? 'text-[#1A7F74]'
-                          : step > s.n
-                          ? 'text-[#1E2B4F]'
-                          : 'text-[#A69F92]'
-                      }`}
-                    >
-                      {s.label}
-                    </button>
-                    {idx < 2 && <span className="text-[#CBC4B7]">→</span>}
-                  </React.Fragment>
-                ))}
+                {(() => {
+                  const stepperItems: Array<{ n: 1 | 2 | 3; label: string }> =
+                    tab === 'video'
+                      ? [
+                          { n: 1, label: t('creator.stepVideo1') },
+                          { n: 3, label: t('creator.stepVideo2') },
+                        ]
+                      : step === 3
+                      ? [
+                          { n: 1, label: t('creator.step1') },
+                          { n: 2, label: t('creator.step2') },
+                          { n: 3, label: t('creator.step3') },
+                        ]
+                      : [
+                          { n: 1, label: t('creator.step1') },
+                          { n: 2, label: t('creator.step2Auto') },
+                        ];
+                  return stepperItems.map((s, idx) => (
+                    <React.Fragment key={s.n}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!activeTask) return;
+                          if (s.n === 1) taskQueue.updateTaskFields(activeTask.id, { step: 1 });
+                          if (s.n === 2 && activeTask.portraitBlob)
+                            taskQueue.updateTaskFields(activeTask.id, { step: 2 });
+                          if (s.n === 3 && activeTask.videoBlob)
+                            taskQueue.updateTaskFields(activeTask.id, { step: 3 });
+                        }}
+                        className={`font-bold cursor-pointer whitespace-nowrap ${
+                          step === s.n
+                            ? 'text-[#1A7F74]'
+                            : step > s.n
+                            ? 'text-[#1E2B4F]'
+                            : 'text-[#A69F92]'
+                        }`}
+                      >
+                        {s.label}
+                      </button>
+                      {idx < stepperItems.length - 1 && (
+                        <span className="text-[#CBC4B7]">→</span>
+                      )}
+                    </React.Fragment>
+                  ));
+                })()}
               </div>
             </div>
           </div>
@@ -1227,6 +1338,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                           >
                             {t('creator.cancelTask')}
                           </button>
+                          <WaitingSisterPromoCard compact />
                         </div>
                       ) : portraitUrl ? (
                         <>
@@ -1494,6 +1606,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                             <p className="text-[10.5px] text-[#7A746C]">
                               {t('creator.bgHintClose')}
                             </p>
+                            <WaitingSisterPromoCard compact />
                           </div>
                         ) : activePhotoUrl ? (
                           <img
@@ -1737,10 +1850,98 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
               </div>
 
               <div className="md:col-span-7 bg-white rounded-2xl border border-[#E5E0D6] p-4 space-y-3.5">
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#1E2B4F]">{t('creator.videoPromptHeading')}</span>
+                {/* Model, Resolution & Duration Selector */}
+                <div className="rounded-xl border border-[#E5E0D6] bg-[#FAF8F4] p-3 space-y-2.5">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="creator-video-model"
+                        className="text-[11px] font-bold text-[#1E2B4F] shrink-0"
+                      >
+                        {t('creator.videoModelLabel')}
+                      </label>
+                      {(() => {
+                        const activeRes =
+                          activeTask.videoResolution || relayConfig.videoResolution || '720p';
+                        const liveRate = currentVideoModelCaps.pricingPerSec?.[activeRes];
+                        let hintText = selectedVideoSuggestion?.priceHint;
+                        if (liveRate !== undefined) {
+                          const rounded = Number(liveRate.toFixed(4));
+                          const decLen = (String(rounded).split('.')[1] || '').length;
+                          const formatted = decLen >= 2 ? String(rounded) : rounded.toFixed(2);
+                          hintText = `${activeRes} ~$${formatted}/s`;
+                        }
+                        if (!hintText) return null;
+                        return (
+                          <span className="text-[10.5px] text-[#7A746C] truncate">
+                            {hintText}
+                          </span>
+                        );
+                      })()}
+                    </div>
+                    <select
+                      id="creator-video-model"
+                      disabled={running}
+                      value={selectedVideoModel}
+                      onChange={(e) => handleSelectVideoModel(e.target.value)}
+                      className="w-full h-9 px-2.5 rounded-lg border border-[#DCD6C9] bg-white text-xs font-mono-num font-semibold text-[#1E2B4F] focus:border-[#1A7F74] focus:outline-none disabled:opacity-55 cursor-pointer"
+                    >
+                      {selectedVideoModel &&
+                        !VIDEO_MODEL_SUGGESTIONS.some((m) => m.id === selectedVideoModel) && (
+                          <option value={selectedVideoModel}>
+                            {t('creator.customModelOption', { model: selectedVideoModel })}
+                          </option>
+                        )}
+                      {VIDEO_MODEL_SUGGESTIONS.map((m) => {
+                        const optCaps = getVideoModelCapabilities(m.id, remoteVideoCaps);
+                        return (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                            {m.lastFrameHint === 'yes' ? ' ★' : ''} · {optCaps.supportedResolutions.join('/')}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-[#4C4843]">
+                        {t('creator.videoResolutionLabel')}
+                      </span>
+                      {(['720p', '1080p'] as const).map((res) => {
+                        const supported = currentVideoModelCaps.supportedResolutions.includes(res);
+                        const active =
+                          (activeTask.videoResolution || relayConfig.videoResolution) === res;
+                        return (
+                          <button
+                            key={res}
+                            type="button"
+                            disabled={running || !supported}
+                            title={
+                              supported
+                                ? res
+                                : t('relay.resolutionUnsupportedHint', { res })
+                            }
+                            onClick={() => handleSelectVideoResolution(res)}
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                              !supported
+                                ? 'border-[#ECE7DC] bg-[#F5F2EC] text-[#B8B2A6] cursor-not-allowed opacity-60 line-through'
+                                : active
+                                ? 'border-[#1A7F74] bg-[#E5F4F1] text-[#1A7F74] cursor-pointer disabled:opacity-55'
+                                : 'border-[#E5E0D6] bg-white text-[#6D675F] cursor-pointer disabled:opacity-55'
+                            }`}
+                          >
+                            {res}
+                          </button>
+                        );
+                      })}
+                    </div>
+
                     <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[11px] font-bold text-[#4C4843]">
+                        {t('creator.videoDurationLabel')}
+                      </span>
                       {([5, 6, 8, 10] as const).map((sec) => {
                         const supported =
                           !currentVideoModelCaps.supportedDurations ||
@@ -1749,7 +1950,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                           <button
                             key={sec}
                             type="button"
-                            disabled={!supported}
+                            disabled={running || !supported}
                             title={
                               supported
                                 ? undefined
@@ -1762,53 +1963,29 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                               !supported
                                 ? 'border-[#ECE7DC] bg-[#F5F2EC] text-[#B8B2A6] cursor-not-allowed opacity-60 line-through'
                                 : activeTask.videoSeconds === sec
-                                ? 'border-[#1A7F74] bg-[#E5F4F1] text-[#1A7F74] cursor-pointer'
-                                : 'border-[#E5E0D6] text-[#6D675F] cursor-pointer'
+                                ? 'border-[#1A7F74] bg-[#E5F4F1] text-[#1A7F74] cursor-pointer disabled:opacity-55'
+                                : 'border-[#E5E0D6] bg-white text-[#6D675F] cursor-pointer disabled:opacity-55'
                             }`}
                           >
                             {t('creator.secondsUnit', { sec })}
                           </button>
                         );
                       })}
-                      <span className="w-px h-3.5 bg-[#E5E0D6] mx-0.5" />
-                      {(['720p', '1080p'] as const).map((res) => {
-                        const supported = currentVideoModelCaps.supportedResolutions.includes(res);
-                        const active =
-                          (activeTask.videoResolution || relayConfig.videoResolution) === res;
-                        return (
-                          <button
-                            key={res}
-                            type="button"
-                            disabled={!supported}
-                            title={
-                              supported
-                                ? res
-                                : t('relay.resolutionUnsupportedHint', { res })
-                            }
-                            onClick={() =>
-                              taskQueue.updateTaskFields(activeTask.id, { videoResolution: res })
-                            }
-                            className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${
-                              !supported
-                                ? 'border-[#ECE7DC] bg-[#F5F2EC] text-[#B8B2A6] cursor-not-allowed opacity-60 line-through'
-                                : active
-                                ? 'border-[#1A7F74] bg-[#E5F4F1] text-[#1A7F74] cursor-pointer'
-                                : 'border-[#E5E0D6] text-[#6D675F] cursor-pointer'
-                            }`}
-                          >
-                            {res}
-                          </button>
-                        );
-                      })}
                     </div>
                   </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <span className="text-xs font-bold text-[#1E2B4F] block">
+                    {t('creator.videoPromptHeading')}
+                  </span>
                   <p className="text-[10.5px] text-[#7A746C] leading-snug">
                     {t('creator.videoPromptHint')}
                   </p>
                 </div>
 
                 <textarea
-                  rows={6}
+                  rows={5}
                   value={activeTask.videoPrompt}
                   onChange={(e) =>
                     taskQueue.updateTaskFields(activeTask.id, { videoPrompt: e.target.value })
@@ -1816,14 +1993,60 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                   className="w-full p-2.5 rounded-xl border border-[#DCD6C9] bg-[#FAF8F4] text-[11px] font-mono-num leading-relaxed text-[#1E2B4F] focus:border-[#1A7F74] focus:bg-white focus:outline-none resize-none"
                 />
 
-                {/* Video running progress */}
-                {activeTask.phase === 'generating_video' && (
-                  <div className="rounded-xl border border-[#1A7F74]/30 bg-[#E5F4F1]/60 p-3 space-y-2">
+                {/* Video running / auto-finish progress */}
+                {(activeTask.phase === 'generating_video' ||
+                  activeTask.phase === 'analyzing_video' ||
+                  activeTask.phase === 'extracting_frames') && (
+                  <div className="rounded-xl border border-[#1A7F74]/30 bg-[#E5F4F1]/60 p-3 space-y-2.5">
+                    <div className="grid grid-cols-3 gap-1.5 text-[10.5px] font-bold">
+                      {[
+                        {
+                          key: 'video',
+                          label: t('creator.autoStageVideo'),
+                          done:
+                            activeTask.phase === 'analyzing_video' ||
+                            activeTask.phase === 'extracting_frames',
+                          active: activeTask.phase === 'generating_video',
+                        },
+                        {
+                          key: 'analyze',
+                          label: t('creator.autoStageAnalyze'),
+                          done: activeTask.phase === 'extracting_frames',
+                          active: activeTask.phase === 'analyzing_video',
+                        },
+                        {
+                          key: 'extract',
+                          label: t('creator.autoStageExtract'),
+                          done: false,
+                          active: activeTask.phase === 'extracting_frames',
+                        },
+                      ].map((stage) => (
+                        <div
+                          key={stage.key}
+                          className={`flex items-center justify-center gap-1 py-1 px-1.5 rounded-lg border truncate ${
+                            stage.done
+                              ? 'bg-[#1A7F74]/15 border-[#1A7F74]/30 text-[#115E59]'
+                              : stage.active
+                              ? 'bg-white border-[#1A7F74] text-[#1A7F74] shadow-2xs'
+                              : 'bg-white/50 border-[#E5E0D6] text-[#9E978D]'
+                          }`}
+                        >
+                          {stage.done ? (
+                            <CheckCircle2 className="w-3 h-3 shrink-0" />
+                          ) : stage.active ? (
+                            <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                          ) : null}
+                          <span className="truncate">{stage.label}</span>
+                        </div>
+                      ))}
+                    </div>
                     <div className="flex items-center justify-between text-xs font-bold text-[#115E59]">
                       <span className="inline-flex items-center gap-1.5">
                         <Loader2 className="w-4 h-4 animate-spin" />
                         {activeTask.statusText}
-                        {activeTask.elapsedSec > 0 ? ` · ${activeTask.elapsedSec}s` : ''}
+                        {activeTask.phase === 'generating_video' && activeTask.elapsedSec > 0
+                          ? ` · ${activeTask.elapsedSec}s`
+                          : ''}
                       </span>
                       {activeTask.progress >= 0 && (
                         <span className="font-mono-num">{activeTask.progress}%</span>
@@ -1860,6 +2083,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                         </button>
                       </div>
                     </div>
+                    <WaitingSisterPromoCard />
                   </div>
                 )}
 
@@ -1916,28 +2140,32 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                 <div className="flex items-center justify-between gap-2 pt-1">
                   <button
                     type="button"
+                    disabled={running}
                     onClick={() => taskQueue.updateTaskFields(activeTask.id, { step: 1 })}
-                    className="h-10 px-4 rounded-xl border border-[#DCD6C9] bg-white text-xs font-bold text-[#5D5851] inline-flex items-center gap-1 cursor-pointer"
+                    className="h-10 px-4 rounded-xl border border-[#DCD6C9] bg-white text-xs font-bold text-[#5D5851] inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     {t('creator.backStep')}
                   </button>
                   <button
                     type="button"
-                    disabled={activeTask.phase === 'generating_video'}
+                    disabled={running}
                     onClick={handleStartVideoGeneration}
                     className="flex-1 h-10 rounded-xl bg-[#1A7F74] hover:bg-[#156960] disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Sparkles className="w-4 h-4" />
+                    {running ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-4 h-4" />
+                    )}
                     {activeTask.phase === 'generating_video'
                       ? t('creator.submittingBg')
+                      : activeTask.phase === 'analyzing_video'
+                      ? t('creator.autoAnalyzingBtn')
+                      : activeTask.phase === 'extracting_frames'
+                      ? t('creator.extractingBtn')
                       : t('creator.submitVideo')}
                   </button>
-                </div>
-
-                <div className="text-[10.5px] text-[#7A746C] text-right">
-                  {t('creator.currentModel')}<code className="font-mono-num">{relayConfig.videoModel || t('creator.defaultUnsetModel')}</code> ·{' '}
-                  <span className="font-mono-num">{activeTask.videoResolution || relayConfig.videoResolution || '720p'}</span>
                 </div>
               </div>
             </div>
@@ -2006,6 +2234,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                         {t('creator.cancelTask')}
                       </button>
                     </div>
+                    <WaitingSisterPromoCard />
                   </div>
                 )}
 
@@ -2328,6 +2557,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                         <div className="text-[10.5px] text-[#115E59]/80">
                           {t('creator.tailNote')}
                         </div>
+                        <WaitingSisterPromoCard />
                       </div>
                     )}
                   </>

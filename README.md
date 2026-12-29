@@ -12,7 +12,7 @@
 [![Vite](https://img.shields.io/badge/Vite-6-646CFF.svg?logo=vite&logoColor=white)](https://vite.dev/)
 [![BYOK](https://img.shields.io/badge/Architecture-Pure%20Frontend%20%2F%20BYOK-E85D2A.svg)](#byok--api-relay-setup)
 
-[Live Demo](https://mawari.vibeshell.ai) · [Get Free Relay Token](https://vibeshell.ai/relay/) · [Report an Issue](https://github.com/haskaomni/mawari/issues)
+[Live Demo](https://mawari.vibeshell.ai) · [Sister App: KomaRig (2D Rig)](https://koma.vibeshell.ai/?from=mawari&slot=readme) · [Get Free Relay Token](https://vibeshell.ai/relay/) · [Report an Issue](https://github.com/haskaomni/mawari/issues)
 
 </div>
 
@@ -35,6 +35,17 @@ There is **no backend server**. API requests go directly from your browser to yo
 <p align="center">
   🎬 <a href="https://github.com/haskaomni/mawari/blob/main/docs/demo/mawari-demo.mp4"><strong>Watch Walkthrough Video (MP4, subtitled)</strong></a> · <a href="docs/demo/mawari-demo.mp4">docs/demo/mawari-demo.mp4</a>
 </p>
+
+---
+
+## VibeShell Character Suite
+
+One 2D portrait + one [VibeShell API Key](https://vibeshell.ai/relay/) with a shared balance powers both open-source studios:
+
+| Project | Focus | Core Capabilities | Links |
+| :--- | :--- | :--- | :--- |
+| **Mawari** (this repo) | 360° 3D Figurine Vault | 360° turntable figurine generator, acrylic showcase & offline standalone HTML export | [mawari.vibeshell.ai](https://mawari.vibeshell.ai) |
+| **KomaRig** | 2D Living Avatar | AI layer decomposition, real-time Live2D-style rigging, physics & Galgame chat | [GitHub](https://github.com/haskaomni/koma-rig) · [koma.vibeshell.ai](https://koma.vibeshell.ai/?from=mawari&slot=readme) |
 
 ---
 

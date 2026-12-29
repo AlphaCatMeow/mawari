@@ -1,4 +1,60 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CharacterAsset, MotionStats, RelayConfig } from '../../types/asset';
+
+const mockMotionStats: MotionStats = {
+  frameCount: 60,
+  diffPrev: Array.from({ length: 60 }, (_, i) => (i === 0 ? 0 : 1.5)),
+  diffTo0: Array.from({ length: 60 }, (_, i) => Math.sin((i / 59) * Math.PI) * 10),
+  fps: 12,
+  duration: 5,
+  meanHorizontalShift: 0,
+};
+
+const {
+  mockAnalyzeVideoMotion,
+  mockExtractResampledFrames,
+  mockWaitForPageVisible,
+  mockSaveAssetToVault,
+  mockSubmitTurntableVideo,
+  mockPollTurntableVideo,
+  mockDownloadVideoBlob,
+} = vi.hoisted(() => ({
+  mockAnalyzeVideoMotion: vi.fn(),
+  mockExtractResampledFrames: vi.fn(),
+  mockWaitForPageVisible: vi.fn(async () => {}),
+  mockSaveAssetToVault: vi.fn(),
+  mockSubmitTurntableVideo: vi.fn(),
+  mockPollTurntableVideo: vi.fn(),
+  mockDownloadVideoBlob: vi.fn(),
+}));
+
+vi.mock('../../lib/frameExtractor', () => ({
+  analyzeVideoMotion: mockAnalyzeVideoMotion,
+  extractResampledFrames: mockExtractResampledFrames,
+  waitForPageVisible: mockWaitForPageVisible,
+}));
+
+vi.mock('../vaultStorage', () => ({
+  saveAssetToVault: mockSaveAssetToVault,
+  saveGeneratedPortrait: vi.fn(async () => {}),
+}));
+
+vi.mock('../relayClient', () => ({
+  CorsVideoDownloadError: class CorsVideoDownloadError extends Error {
+    directUrl: string;
+    constructor(msg: string, directUrl: string) {
+      super(msg);
+      this.name = 'CorsVideoDownloadError';
+      this.directUrl = directUrl;
+    }
+  },
+  submitTurntableVideo: mockSubmitTurntableVideo,
+  pollTurntableVideo: mockPollTurntableVideo,
+  downloadVideoBlob: mockDownloadVideoBlob,
+  editPortrait: vi.fn(),
+  generatePortrait: vi.fn(),
+}));
+
 import {
   isTaskActionNeeded,
   isTaskRunning,
@@ -6,9 +62,18 @@ import {
 } from '../taskQueue';
 
 afterEach(() => {
+  taskQueue.setCallbacks({});
   for (const t of [...taskQueue.getTasks()]) {
     taskQueue.cancelAndRemoveTask(t.id);
   }
+  mockAnalyzeVideoMotion.mockReset();
+  mockExtractResampledFrames.mockReset();
+  mockWaitForPageVisible.mockReset();
+  mockWaitForPageVisible.mockImplementation(async () => {});
+  mockSaveAssetToVault.mockReset();
+  mockSubmitTurntableVideo.mockReset();
+  mockPollTurntableVideo.mockReset();
+  mockDownloadVideoBlob.mockReset();
 });
 
 describe('BackgroundTaskQueue', () => {
@@ -152,6 +217,7 @@ describe('BackgroundTaskQueue', () => {
       const restored = taskQueue.getTask('task-persist-1');
       expect(restored?.remoteTaskId).toBe('gen-vid-test-123');
       expect(restored?.phase).toBe('failed');
+      expect(restored?.autoFinish).toBe(true);
     } finally {
       (globalThis as any).sessionStorage = prevSessionStorage;
     }
@@ -187,5 +253,203 @@ describe('BackgroundTaskQueue', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it('autoFinish task chains analysis directly into extract and save without stopping at ready_to_extract', async () => {
+    const fakeFrame = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/webp' });
+    const savedAsset: CharacterAsset = {
+      id: 'asset-auto-1',
+      name: '自动完成角色',
+      style: 'realistic',
+      sourceType: 'text-to-3d',
+      frontImageUrl: 'blob:front',
+      frames: ['blob:f0'],
+      frameCount: 120,
+      width: 540,
+      height: 960,
+      loopStart: 0,
+      loopEnd: 59,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+
+    mockAnalyzeVideoMotion.mockResolvedValueOnce({
+      stats: mockMotionStats,
+      previewSnapshots: [{ frameIdx: 0, dataUrl: 'data:image/png;base64,AA==' }],
+    });
+    mockExtractResampledFrames.mockResolvedValueOnce({
+      frames: [fakeFrame],
+      width: 540,
+      height: 960,
+      preMatted: true,
+    });
+    mockSaveAssetToVault.mockResolvedValueOnce(savedAsset);
+
+    const phases: string[] = [];
+    const unsub = taskQueue.subscribe(() => {
+      const t = taskQueue.getTask('t-auto-finish');
+      if (t) phases.push(t.phase);
+    });
+    const onAssetSaved = vi.fn();
+    taskQueue.setCallbacks({ onAssetSaved });
+
+    const videoBlob = new Blob([new Uint8Array(1024)], { type: 'video/mp4' });
+    taskQueue.createBaseTask({
+      id: 't-auto-finish',
+      name: '自动完成角色',
+      step: 2,
+      phase: 'generating_video',
+      autoFinish: true,
+    });
+
+    const ctrl = new AbortController();
+    await (taskQueue as any).runAnalysisForTask(
+      't-auto-finish',
+      videoBlob,
+      'auto_360.mp4',
+      ctrl.signal
+    );
+
+    unsub();
+    expect(phases).not.toContain('ready_to_extract');
+    expect(mockExtractResampledFrames).toHaveBeenCalledTimes(1);
+    expect(mockSaveAssetToVault).toHaveBeenCalledTimes(1);
+    expect(onAssetSaved).toHaveBeenCalledWith(savedAsset, 't-auto-finish');
+    expect(taskQueue.getTask('t-auto-finish')).toBeUndefined();
+  });
+
+  it('imported video task (autoFinish: false) stops at step 3 ready_to_extract for manual review', async () => {
+    mockAnalyzeVideoMotion.mockResolvedValueOnce({
+      stats: mockMotionStats,
+      previewSnapshots: [{ frameIdx: 0, dataUrl: 'data:image/png;base64,AA==' }],
+    });
+
+    const onNotify = vi.fn();
+    taskQueue.setCallbacks({ onNotify });
+
+    const videoBlob = new Blob([new Uint8Array(1024)], { type: 'video/mp4' });
+    const created = taskQueue.startVideoImportTask(videoBlob, 'manual_360.mp4', {
+      name: '手动导入角色',
+    });
+
+    await vi.waitFor(() => {
+      expect(taskQueue.getTask(created.id)?.phase).toBe('ready_to_extract');
+    });
+
+    const task = taskQueue.getTask(created.id)!;
+    expect(task.autoFinish).toBe(false);
+    expect(task.step).toBe(3);
+    expect(task.motionStats).toEqual(mockMotionStats);
+    expect(task.loopInfo).toBeTruthy();
+    expect(mockExtractResampledFrames).not.toHaveBeenCalled();
+    expect(mockSaveAssetToVault).not.toHaveBeenCalled();
+    expect(onNotify).toHaveBeenCalledTimes(1);
+  });
+
+  it('autoFinish extraction failure sets failed statusText to 抽帧入库失败 instead of 视频分析失败', async () => {
+    mockAnalyzeVideoMotion.mockResolvedValueOnce({
+      stats: mockMotionStats,
+      previewSnapshots: [{ frameIdx: 0, dataUrl: 'data:image/png;base64,AA==' }],
+    });
+    mockExtractResampledFrames.mockRejectedValueOnce(new Error('decode boom'));
+
+    const videoBlob = new Blob([new Uint8Array(1024)], { type: 'video/mp4' });
+    taskQueue.createBaseTask({
+      id: 't-auto-fail',
+      name: '抽帧失败角色',
+      step: 2,
+      phase: 'generating_video',
+      autoFinish: true,
+    });
+
+    await (taskQueue as any).runAnalysisForTask(
+      't-auto-fail',
+      videoBlob,
+      'fail_360.mp4',
+      new AbortController().signal
+    );
+
+    const task = taskQueue.getTask('t-auto-fail')!;
+    expect(task.phase).toBe('failed');
+    expect(task.statusText).toBe('抽帧入库失败');
+    expect(task.error).toBe('decode boom');
+  });
+
+  it('startVideoGeneration uses task-level videoModel and videoResolution overrides over cfg defaults', async () => {
+    const fakeMp4 = new Blob([new Uint8Array(2048)], { type: 'video/mp4' });
+    mockSubmitTurntableVideo.mockResolvedValueOnce({
+      taskId: 'vid-override-1',
+    });
+    mockPollTurntableVideo.mockResolvedValueOnce(fakeMp4);
+    mockAnalyzeVideoMotion.mockResolvedValueOnce({
+      stats: mockMotionStats,
+      previewSnapshots: [{ frameIdx: 0, dataUrl: 'data:image/png;base64,AA==' }],
+    });
+    mockExtractResampledFrames.mockResolvedValueOnce({
+      frames: [new Blob([new Uint8Array([1, 2])], { type: 'image/webp' })],
+      width: 540,
+      height: 960,
+      preMatted: true,
+    });
+    mockSaveAssetToVault.mockResolvedValueOnce({
+      id: 'asset-override-1',
+      name: '模型覆盖测试',
+      style: 'realistic',
+      sourceType: 'text-to-3d',
+      frontImageUrl: 'blob:front',
+      frames: ['blob:f0'],
+      frameCount: 120,
+      width: 540,
+      height: 960,
+      loopStart: 0,
+      loopEnd: 59,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    const portraitBlob = new Blob([new Uint8Array([9, 8, 7])], { type: 'image/png' });
+    taskQueue.createBaseTask({
+      id: 't-model-override',
+      name: '模型覆盖测试',
+      step: 2,
+      phase: 'portrait_ready',
+      portraitBlob,
+      videoModel: 'vidu/vidu-q4',
+      videoResolution: '1080p',
+      videoSeconds: 5,
+    });
+
+    const cfg: RelayConfig = {
+      baseUrl: 'https://vibeshell.ai/v1',
+      apiKey: 'sk-test',
+      rememberKey: true,
+      imageModel: 'openai/gpt-image-2.6-sunburst',
+      imageEditModel: 'openai/gpt-image-2.6-sunburst',
+      imageApiMode: 'auto',
+      videoModel: 'muse/muse-video-2.0',
+      videoResolution: '720p',
+      videoAdapterPreset: 'json-first-last',
+      videoSubmitPath: '/v1/videos',
+      videoStatusPath: '/v1/videos/{id}',
+      videoContentPath: '/v1/videos/{id}/content',
+      videoRequestFormat: 'json',
+      firstFrameField: 'first_frame_image',
+      lastFrameField: 'last_frame_image',
+      corsProxyUrl: '',
+    };
+
+    taskQueue.startVideoGeneration('t-model-override', cfg);
+
+    await vi.waitFor(() => {
+      expect(mockSubmitTurntableVideo).toHaveBeenCalledTimes(1);
+    });
+
+    expect(mockSubmitTurntableVideo.mock.calls[0][0].videoModel).toBe('vidu/vidu-q4');
+    expect(mockSubmitTurntableVideo.mock.calls[0][1].resolution).toBe('1080p');
+    expect(mockSubmitTurntableVideo.mock.calls[0][1].seconds).toBe(5);
+    await vi.waitFor(() => {
+      expect(mockPollTurntableVideo).toHaveBeenCalledTimes(1);
+    });
+    expect(mockPollTurntableVideo.mock.calls[0][0].videoModel).toBe('vidu/vidu-q4');
   });
 });

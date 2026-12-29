@@ -81,7 +81,10 @@ describe('relayConfig URL normalization', () => {
     for (const id of expected) {
       expect(ids).toContain(id);
     }
-    expect(getVideoModelCapabilities('vibeshell/pi-h3').supportedResolutions).toEqual(['720p']);
+    expect(getVideoModelCapabilities('vibeshell/pi-h3').supportedResolutions).toEqual([
+      '720p',
+      '1080p',
+    ]);
     // Excluded broken / no-last-frame / blocked models must not be listed
     for (const excluded of [
       'bytedance/seedance-2.6-flash',
@@ -113,14 +116,33 @@ describe('relayConfig URL normalization', () => {
       })
     ).toEqual({
       supportedResolutions: ['720p'],
+      pricingPerSec: { '720p': 0.08 },
     });
 
     expect(
       parseVideoModelCapabilities({
-        pricing_skus: { duration_seconds_1080p: '0.225', duration_seconds_480p: '0.06' },
+        pricing_skus: {
+          duration_seconds_1080p: '0.225',
+          duration_seconds_480p: '0.06',
+          input_video_seconds_1080p: '0.168',
+        },
       })
     ).toEqual({
       supportedResolutions: ['1080p'],
+      pricingPerSec: { '1080p': 0.225 },
+    });
+
+    expect(
+      parseVideoModelCapabilities({
+        pricing_skus: {
+          duration_seconds_720p: '0.05',
+          duration_seconds_1080p: '0.12',
+          input_video_seconds_720p: '0.02',
+        },
+      })
+    ).toEqual({
+      supportedResolutions: ['720p', '1080p'],
+      pricingPerSec: { '720p': 0.05, '1080p': 0.12 },
     });
 
     expect(

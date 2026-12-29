@@ -155,64 +155,64 @@ const ScrubCard: React.FC<{
           </button>
         )}
 
-        {/* Scrub degree bar on hover */}
-        <div
-          className={`absolute inset-x-0 bottom-0 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-gradient-to-t from-[#1E2B4F]/70 via-[#1E2B4F]/30 to-transparent flex items-center justify-between transition-opacity ${
-            hovering ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-          }`}
-        >
-          <span className="text-[10px] sm:text-[10.5px] font-semibold text-white truncate">
-            {frames ? t('vault.scrubPreview', { deg }) : t('vault.loadingFrames')}
-          </span>
-          <span className="text-[9.5px] sm:text-[10px] font-mono-num text-white/90 shrink-0">{meta.frameCount}f</span>
+        {/* Bottom info & scrub degree overlay */}
+        <div className="absolute inset-x-0 bottom-0 pt-7 pb-2 px-2.5 sm:px-3 bg-gradient-to-t from-[#1E2B4F]/85 via-[#1E2B4F]/45 to-transparent pointer-events-none">
+          <div className="flex items-center justify-between gap-1.5">
+            <h3 className="text-[12px] sm:text-[13px] font-extrabold text-white truncate drop-shadow-xs">
+              {displayName}
+            </h3>
+            <span className="text-[9.5px] sm:text-[10px] font-mono-num text-white/90 shrink-0">
+              {meta.frameCount}f
+            </span>
+          </div>
+          <div className="mt-0.5 flex items-center justify-between gap-1.5">
+            {hovering ? (
+              <span className="text-[10px] sm:text-[10.5px] font-semibold text-[#99F6E4] truncate">
+                {frames ? t('vault.scrubPreview', { deg }) : t('vault.loadingFrames')}
+              </span>
+            ) : (
+              <p className="text-[10px] sm:text-[10.5px] text-white/80 truncate">
+                {t('shelf.loopShort', { start: meta.loopStart, end: meta.loopEnd })}
+                {meta.sizeBytes ? ` · ${formatBytes(meta.sizeBytes)}` : ''}
+              </p>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Footer Info */}
-      <div className="p-2.5 sm:p-3 flex flex-col gap-1.5 sm:gap-2">
-        <div className="flex items-start justify-between gap-1.5 sm:gap-2">
-          <div className="min-w-0">
-            <h3 className="text-[12px] sm:text-[13px] font-extrabold text-[#1E2B4F] truncate">
-              {displayName}
-            </h3>
-            <p className="text-[10px] sm:text-[10.5px] text-[#7A746C] truncate mt-0.5">
-              {t('shelf.loopShort', { start: meta.loopStart, end: meta.loopEnd })}
-              {meta.sizeBytes ? ` · ${formatBytes(meta.sizeBytes)}` : ''}
-            </p>
-          </div>
-          {!isBuiltin && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (confirmDel) {
-                  setConfirmDel(false);
-                  onDelete();
-                } else {
-                  setConfirmDel(true);
-                  setTimeout(() => setConfirmDel(false), 3000);
-                }
-              }}
-              className={`px-1.5 sm:px-2 py-1 rounded-lg text-[10px] font-semibold transition cursor-pointer shrink-0 ${
-                confirmDel
-                  ? 'bg-[#DC2626] text-white'
-                  : 'text-[#8C867D] hover:bg-[#FEE2E2]/60 hover:text-[#DC2626]'
-              }`}
-              title={t('vault.deleteTitle')}
-            >
-              {confirmDel ? t('vault.confirmShort') : <Trash2 className="w-3.5 h-3.5" />}
-            </button>
-          )}
-        </div>
-
+      {/* Compact Footer Actions */}
+      <div className="p-2 flex items-center gap-1.5">
         <button
           type="button"
           onClick={onOpen}
-          className="w-full h-7 sm:h-8 rounded-lg bg-[#F4F1EA] hover:bg-[#1A7F74] text-[#1E2B4F] hover:text-white text-[10.5px] sm:text-[11.5px] font-bold flex items-center justify-center gap-1 transition cursor-pointer"
+          className="flex-1 h-7 sm:h-8 rounded-lg bg-[#F4F1EA] hover:bg-[#1A7F74] text-[#1E2B4F] hover:text-white text-[10.5px] sm:text-[11.5px] font-bold flex items-center justify-center gap-1 transition cursor-pointer"
         >
-          <Box className="w-3.5 h-3.5" />
+          <Box className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate">{t('vault.enterStage')}</span>
         </button>
+        {!isBuiltin && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (confirmDel) {
+                setConfirmDel(false);
+                onDelete();
+              } else {
+                setConfirmDel(true);
+                setTimeout(() => setConfirmDel(false), 3000);
+              }
+            }}
+            className={`h-7 sm:h-8 px-2 rounded-lg text-[10px] font-semibold transition cursor-pointer shrink-0 flex items-center justify-center ${
+              confirmDel
+                ? 'bg-[#DC2626] text-white'
+                : 'text-[#8C867D] hover:bg-[#FEE2E2]/60 hover:text-[#DC2626]'
+            }`}
+            title={t('vault.deleteTitle')}
+          >
+            {confirmDel ? t('vault.confirmShort') : <Trash2 className="w-3.5 h-3.5" />}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -398,7 +398,7 @@ export const VaultGalleryView: React.FC<VaultGalleryViewProps> = ({
             <button
               type="button"
               onClick={onOpenCreator}
-              className="rounded-2xl border-2 border-dashed border-[#D3CCBE] hover:border-[#1A7F74] bg-white/55 hover:bg-[#E5F4F1]/40 transition p-4 sm:p-6 flex flex-col items-center justify-center gap-2.5 sm:gap-3 min-h-[210px] sm:min-h-[280px] cursor-pointer group"
+              className="rounded-2xl border-2 border-dashed border-[#D3CCBE] hover:border-[#1A7F74] bg-white/55 hover:bg-[#E5F4F1]/40 transition p-4 sm:p-6 flex flex-col items-center justify-center gap-2.5 sm:gap-3 min-h-[190px] sm:min-h-[240px] cursor-pointer group"
             >
               <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-[#E5F4F1] text-[#1A7F74] flex items-center justify-center group-hover:scale-110 transition">
                 <Plus className="w-5 h-5 sm:w-6 sm:h-6" />

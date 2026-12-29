@@ -13,6 +13,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
   X,
 } from 'lucide-react';
 import type { ImageApiMode, RelayConfig, VideoAdapterPreset, VideoResolution } from '../types/asset';
@@ -238,6 +239,40 @@ export const RelaySettingsModal: React.FC<RelaySettingsModalProps> = ({
 
           {/* Core Credentials */}
           <div className="rounded-2xl border border-[#E5E0D6] bg-white p-4 space-y-3.5">
+            {/* VibeShell Free Quota & Suite Callout */}
+            <div className="rounded-xl border border-[#1A7F74]/25 bg-[#E5F4F1]/65 px-3.5 py-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Sparkles className="w-4 h-4 text-[#1A7F74] shrink-0" />
+                  <p className="text-[11.5px] text-[#155E56] leading-snug">
+                    {t('relay.vibeShellBanner')}
+                  </p>
+                </div>
+                <a
+                  href="https://vibeshell.ai/relay/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#1A7F74] hover:bg-[#156960] px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-xs transition shrink-0 whitespace-nowrap"
+                >
+                  {t('relay.freeQuota')}
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+              <p className="border-t border-[#1A7F74]/15 pt-2 text-[11px] text-[#155E56] leading-snug">
+                {t('relay.vibeShellSuitePrefix')}
+                <a
+                  href="https://koma.vibeshell.ai/?from=mawari&slot=api_modal"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-0.5 font-semibold text-[#254EDB] hover:underline"
+                >
+                  {t('relay.vibeShellSuiteLink')}
+                  <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+                </a>
+                {t('relay.vibeShellSuiteSuffix')}
+              </p>
+            </div>
+
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-[#1E2B4F]">{t('relay.baseUrlLabel')}</label>
               <input
@@ -251,18 +286,7 @@ export const RelaySettingsModal: React.FC<RelaySettingsModalProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <label className="text-xs font-bold text-[#1E2B4F]">{t('relay.apiKeyLabel')}</label>
-                <a
-                  href="https://vibeshell.ai/relay/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-md border border-[#1A7F74]/25 bg-[#E5F4F1] hover:bg-[#1A7F74]/15 px-2 py-0.5 text-[11px] font-semibold text-[#1A7F74] transition"
-                >
-                  {t('relay.freeQuota')}
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
+              <label className="text-xs font-bold text-[#1E2B4F] block">{t('relay.apiKeyLabel')}</label>
               <div className="relative">
                 <input
                   type={showKey ? 'text' : 'password'}

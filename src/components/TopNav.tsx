@@ -3,6 +3,7 @@ import {
   Box,
   ChevronDown,
   Download,
+  ExternalLink,
   FileCode2,
   Film,
   FolderArchive,
@@ -178,6 +179,19 @@ export const TopNav: React.FC<TopNavProps> = ({
             })}
           </div>
         )}
+
+        {/* Sister App Switcher */}
+        <a
+          href="https://koma.vibeshell.ai/?from=mawari&slot=header"
+          target="_blank"
+          rel="noopener noreferrer"
+          title={t('nav.sisterKomaTitle')}
+          className="hidden lg:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-[#254EDB]/25 bg-[#EEF2FD]/80 hover:bg-[#EEF2FD] hover:border-[#254EDB]/50 text-xs font-bold text-[#1E3A8A] transition whitespace-nowrap shrink-0"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-[#254EDB] shrink-0" />
+          <span>{t('nav.sisterKoma')}</span>
+          <ExternalLink className="w-3 h-3 opacity-70 shrink-0" />
+        </a>
 
         {/* GitHub Star Link */}
         <a
