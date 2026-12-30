@@ -53,7 +53,11 @@ import {
   getVideoModelCapabilities,
   hasRelayCredentials,
 } from '../services/relayConfig';
-import { fetchRemoteVideoModels } from '../services/relayClient';
+import {
+  VIBESHELL_TOPUP_URL,
+  fetchRemoteVideoModels,
+  isInsufficientCreditError,
+} from '../services/relayClient';
 import {
   deleteGeneratedPortrait,
   listGeneratedPortraits,
@@ -260,7 +264,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
     CHARACTER_ARCHETYPE_PRESETS[0].description
   );
   const [draftAutoPureWhite, setDraftAutoPureWhite] = useState(true);
-  const [draftPhotoMode, setDraftPhotoMode] = useState<'cutout-studio' | 'fullbody-normalize'>('fullbody-normalize');
+  const [draftPhotoMode, setDraftPhotoMode] = useState<'cutout-studio' | 'fullbody-normalize'>('cutout-studio');
   const [draftTolerance, setDraftTolerance] = useState(30);
   const [draftFeather, setDraftFeather] = useState(true);
   const [draftUploadedBlob, setDraftUploadedBlob] = useState<Blob | null>(null);
@@ -388,7 +392,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
     setDraftName(CHARACTER_ARCHETYPE_PRESETS[0].name);
     setDraftDescription(CHARACTER_ARCHETYPE_PRESETS[0].description);
     setDraftAutoPureWhite(true);
-    setDraftPhotoMode('fullbody-normalize');
+    setDraftPhotoMode('cutout-studio');
     setDraftTolerance(30);
     setDraftFeather(true);
     setDraftUploadedBlob(null);
@@ -993,10 +997,28 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-              {activeTask &&
-                (activeTask.videoBlob || (!activeTask.videoBlob && activeTask.remoteTaskId && step === 3)) && (
+              {(() => {
+                const showTopUpLink = isInsufficientCreditError(errorMsg);
+                const showTaskActions = Boolean(
+                  activeTask &&
+                    (activeTask.videoBlob ||
+                      (!activeTask.videoBlob && activeTask.remoteTaskId && step === 3))
+                );
+                if (!showTopUpLink && !showTaskActions) return null;
+                return (
                   <div className="flex flex-wrap items-center gap-2 pl-6">
-                    {activeTask.videoBlob && (
+                    {showTopUpLink && (
+                      <a
+                        href={VIBESHELL_TOPUP_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 h-7 px-3 rounded-lg bg-[#1A7F74] hover:bg-[#156960] text-white font-bold shadow-xs transition"
+                      >
+                        {t('relay.topUpCredits')}
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                    {activeTask && activeTask.videoBlob && (
                       <button
                         type="button"
                         onClick={handleDownloadTaskVideo}
@@ -1006,7 +1028,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                         {t('creator.downloadRawMp4')}
                       </button>
                     )}
-                    {activeTask.videoBlob && !activeTask.motionStats && (
+                    {activeTask && activeTask.videoBlob && !activeTask.motionStats && (
                       <button
                         type="button"
                         onClick={handleRetryAnalysis}
@@ -1016,7 +1038,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                         {t('creator.retryAnalyzeBtn')}
                       </button>
                     )}
-                    {activeTask.videoBlob && activeTask.motionStats && (
+                    {activeTask && activeTask.videoBlob && activeTask.motionStats && (
                       <button
                         type="button"
                         onClick={handleStartExtract}
@@ -1026,7 +1048,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                         {t('creator.retryExtractBtn')}
                       </button>
                     )}
-                    {!activeTask.videoBlob && activeTask.remoteTaskId && step === 3 && (
+                    {activeTask && !activeTask.videoBlob && activeTask.remoteTaskId && step === 3 && (
                       <button
                         type="button"
                         onClick={handleResumeVideo}
@@ -1037,7 +1059,8 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                       </button>
                     )}
                   </div>
-                )}
+                );
+              })()}
             </div>
           )}
 
