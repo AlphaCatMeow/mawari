@@ -770,7 +770,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
   };
 
   const handleResumeVideo = () => {
-    if (!activeTask?.remoteTaskId) return;
+    if (!activeTask?.remoteTaskId && !activeTask?.remoteVideoUrl) return;
     if (!hasKey) {
       onOpenSettings();
       return;
@@ -2088,9 +2088,10 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                 )}
 
                 {/* Resumable after page refresh */}
-                {activeTask.phase === 'failed' && activeTask.remoteTaskId && (
+                {activeTask.phase === 'failed' &&
+                  (activeTask.remoteTaskId || activeTask.remoteVideoUrl) && (
                   <div className="rounded-xl border border-[#1A7F74]/30 bg-[#E5F4F1] p-3 flex items-center justify-between gap-2 text-xs text-[#115E59]">
-                    <span>ID: <code className="font-mono-num">{activeTask.remoteTaskId}</code></span>
+                    <span>ID: <code className="font-mono-num">{activeTask.remoteTaskId || 'direct-download'}</code></span>
                     <button
                       type="button"
                       onClick={handleResumeVideo}

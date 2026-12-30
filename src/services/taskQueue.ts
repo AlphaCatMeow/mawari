@@ -31,8 +31,13 @@ import {
   pollTurntableVideo,
   submitTurntableVideo,
 } from './relayClient';
-import { loadRelayConfig } from './relayConfig';
+import { loadRelayConfig, hasRelayCredentials } from './relayConfig';
 import { saveAssetToVault, saveGeneratedPortrait } from './vaultStorage';
+import {
+  deleteTaskSnapshot,
+  loadTaskSnapshots,
+  saveTaskSnapshot,
+} from './taskStorage';
 
 const ACTIVE_TASKS_STORAGE_KEY = 'spinatelier_active_video_tasks_v2';
 
@@ -81,6 +86,13 @@ class BackgroundTaskQueue {
   private timerId: number | null = null;
   private videoDecoderTail: Promise<void> = Promise.resolve();
   private restored = false;
+  private restorePromise: Promise<void> | null = null;
+  private persistTimer: ReturnType<typeof setTimeout> | null = null;
+  private persistenceTail: Promise<void> = Promise.resolve();
+  private pendingPersists = new Map<string, CreationTask | null>();
+  private persistedFingerprints = new Map<string, string>();
+  private blobIds = new WeakMap<Blob, number>();
+  private nextBlobId = 1;
 
   private safeCreateObjectUrl(blob: Blob): string | undefined {
     try {
@@ -110,7 +122,94 @@ class BackgroundTaskQueue {
     );
     this.syncTimer();
     this.persistRemoteVideoTasks();
+    this.schedulePersistence();
     this.listeners.forEach((fn) => fn());
+  }
+
+  private taskFingerprint(task: CreationTask): string {
+    // Progress labels and elapsed time are derived at runtime and do not need Blob writes.
+    const {
+      progress: _progress,
+      statusText: _statusText,
+      elapsedSec: _elapsedSec,
+      updatedAt: _updatedAt,
+      uploadedUrl: _uploadedUrl,
+      portraitUrl: _portraitUrl,
+      ...stable
+    } = task;
+    return JSON.stringify(stable, (_key, value) => {
+      if (typeof Blob !== 'undefined' && value instanceof Blob) {
+        let id = this.blobIds.get(value);
+        if (!id) {
+          id = this.nextBlobId++;
+          this.blobIds.set(value, id);
+        }
+        return `blob-ref:${id}`;
+      }
+      return value;
+    });
+  }
+
+  private schedulePersistence() {
+    const currentIds = new Set(this.tasks.keys());
+    for (const task of this.tasks.values()) {
+      const fingerprint = this.taskFingerprint(task);
+      const pending = this.pendingPersists.get(task.id);
+      const pendingFingerprint = pending ? this.taskFingerprint(pending) : null;
+      if (
+        this.persistedFingerprints.get(task.id) !== fingerprint &&
+        pendingFingerprint !== fingerprint
+      ) {
+        this.pendingPersists.set(task.id, task);
+      }
+    }
+    const knownIds = new Set([
+      ...this.persistedFingerprints.keys(),
+      ...this.pendingPersists.keys(),
+    ]);
+    for (const id of knownIds) {
+      if (!currentIds.has(id)) {
+        this.pendingPersists.set(id, null);
+      }
+    }
+    if (this.pendingPersists.size > 0 && this.persistTimer === null) {
+      this.persistTimer = setTimeout(() => {
+        void this.flushPersistence();
+      }, 120);
+    }
+  }
+
+  /** Flush the latest snapshots in order so an older save can never overwrite a newer delete. */
+  flushPersistence(): Promise<void> {
+    if (this.persistTimer !== null) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    if (this.pendingPersists.size === 0) return this.persistenceTail;
+
+    const batch = Array.from(this.pendingPersists.entries());
+    this.pendingPersists.clear();
+    this.persistenceTail = this.persistenceTail
+      .catch(() => {})
+      .then(async () => {
+        try {
+          await Promise.all(
+            batch.map(([id, task]) =>
+              task ? saveTaskSnapshot(task) : deleteTaskSnapshot(id)
+            )
+          );
+          for (const [id, task] of batch) {
+            if (task) this.persistedFingerprints.set(id, this.taskFingerprint(task));
+            else this.persistedFingerprints.delete(id);
+          }
+        } catch {
+          // Keep the latest unsaved state queued; a later change/pagehide can retry it.
+          for (const [id, task] of batch) {
+            if (!this.pendingPersists.has(id)) this.pendingPersists.set(id, task);
+          }
+        }
+      });
+    return this.persistenceTail;
   }
 
   private syncTimer() {
@@ -164,25 +263,41 @@ class BackgroundTaskQueue {
           });
         }
       }
+      const serialized = JSON.stringify(list);
+      // localStorage survives closing the tab; sessionStorage keeps compatibility with older builds.
       if (list.length > 0) {
-        sessionStorage.setItem(ACTIVE_TASKS_STORAGE_KEY, JSON.stringify(list));
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(ACTIVE_TASKS_STORAGE_KEY, serialized);
+        }
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem(ACTIVE_TASKS_STORAGE_KEY, serialized);
+        }
       } else {
-        sessionStorage.removeItem(ACTIVE_TASKS_STORAGE_KEY);
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem(ACTIVE_TASKS_STORAGE_KEY);
+        }
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.removeItem(ACTIVE_TASKS_STORAGE_KEY);
+        }
       }
     } catch {
       // ignore storage errors
     }
   }
 
-  restoreFromSession() {
-    if (this.restored) return;
-    this.restored = true;
+  private restoreLegacyRemoteTasks(): string[] {
+    const restoredIds: string[] = [];
     try {
-      if (typeof sessionStorage === 'undefined') return;
-      const raw = sessionStorage.getItem(ACTIVE_TASKS_STORAGE_KEY);
-      if (!raw) return;
+      const raw =
+        (typeof localStorage !== 'undefined'
+          ? localStorage.getItem(ACTIVE_TASKS_STORAGE_KEY)
+          : null) ||
+        (typeof sessionStorage !== 'undefined'
+          ? sessionStorage.getItem(ACTIVE_TASKS_STORAGE_KEY)
+          : null);
+      if (!raw) return restoredIds;
       const list = JSON.parse(raw) as PersistedRemoteVideoTask[];
-      if (!Array.isArray(list)) return;
+      if (!Array.isArray(list)) return restoredIds;
       for (const item of list) {
         if (!item?.id || !item?.remoteTaskId || this.tasks.has(item.id)) continue;
         const now = Date.now();
@@ -200,12 +315,13 @@ class BackgroundTaskQueue {
           step: 2,
           phase: 'failed',
           progress: 0,
-          statusText: '页面已刷新，点击恢复轮询',
+          statusText: '视频任务已恢复，点击继续轮询',
           elapsedSec: Math.max(0, Math.round((now - (item.startedAt || now)) / 1000)),
           startedAt: item.startedAt || now,
           createdAt: item.startedAt || now,
           updatedAt: now,
           error: `检测到上次未完成的视频任务（${item.remoteTaskId}），点击「继续轮询」恢复进度。`,
+          activeOperation: 'video_poll',
           videoPromptMode: 'frozen-turntable',
           videoPrompt: item.videoPrompt || DEFAULT_TURNTABLE_VIDEO_PROMPT,
           videoModel: item.videoModel,
@@ -222,10 +338,138 @@ class BackgroundTaskQueue {
           extractCutoutTolerance: 14,
           autoFinish: true,
         });
+        restoredIds.push(item.id);
       }
-      if (list.length > 0) this.emit();
     } catch {
-      // ignore
+      // A malformed legacy fallback must not block full IndexedDB recovery.
+    }
+    return restoredIds;
+  }
+
+  /** Backward-compatible synchronous restore used by older callers and tests. */
+  restoreFromSession() {
+    if (this.restored) return;
+    this.restored = true;
+    const ids = this.restoreLegacyRemoteTasks();
+    if (ids.length > 0) this.emit();
+  }
+
+  restoreFromStorage(cfg: RelayConfig = loadRelayConfig()): Promise<void> {
+    if (this.restorePromise) return this.restorePromise;
+    this.restored = true;
+    this.restorePromise = (async () => {
+      const stored = await loadTaskSnapshots();
+      const restoredIds: string[] = [];
+      for (const item of stored) {
+        if (!item?.id || this.tasks.has(item.id)) continue;
+        this.tasks.set(item.id, {
+          ...item,
+          uploadedUrl: item.uploadedBlob
+            ? this.safeCreateObjectUrl(item.uploadedBlob)
+            : undefined,
+          portraitUrl: item.portraitBlob
+            ? this.safeCreateObjectUrl(item.portraitBlob)
+            : undefined,
+          previewSnapshots: item.previewSnapshots || [],
+        });
+        this.persistedFingerprints.set(item.id, this.taskFingerprint(item));
+        restoredIds.push(item.id);
+      }
+
+      const legacyIds = this.restoreLegacyRemoteTasks();
+      if (restoredIds.length > 0 || legacyIds.length > 0) this.emit();
+
+      for (const id of restoredIds) {
+        this.resumeRestoredTask(id, cfg);
+      }
+      // Legacy records contain only a remote id and were historically restored as failed.
+      if (hasRelayCredentials(cfg)) {
+        for (const id of legacyIds) this.resumeVideoTask(id, cfg);
+      }
+    })().catch(() => {
+      // Storage denial should not prevent the rest of the app from starting.
+    });
+    return this.restorePromise;
+  }
+
+  private resumeRestoredTask(taskId: string, cfg: RelayConfig) {
+    const task = this.tasks.get(taskId);
+    if (!task) return;
+
+    if (task.phase === 'generating_portrait') {
+      if (task.activeOperation === 'local_cutout' && task.uploadedBlob) {
+        this.startLocalCutoutTask(
+          {
+            name: task.name,
+            style: task.style,
+            uploadedBlob: task.uploadedBlob,
+            tolerance: task.cutoutTolerance,
+            feather: task.cutoutFeather,
+            photoMode: task.photoMode,
+            autoPureWhite: task.autoPureWhite,
+          },
+          taskId
+        );
+        return;
+      }
+      this.patchTask(taskId, {
+        phase: 'failed',
+        progress: 0,
+        statusText: '图片输入已恢复，请确认后重试',
+        error:
+          '当前图片接口同步返回结果，没有可续查的 job id。原图与参数已恢复；请点击重新生成/预处理。若上次请求已在云端完成，重试可能产生一次新的生成费用。',
+      });
+      return;
+    }
+
+    if (task.phase === 'generating_video') {
+      if (task.videoBlob) {
+        this.retryAnalysis(taskId);
+      } else if (task.remoteTaskId || task.remoteVideoUrl) {
+        if (hasRelayCredentials(cfg)) {
+          this.resumeVideoTask(taskId, cfg);
+        } else {
+          this.patchTask(taskId, {
+            phase: 'failed',
+            statusText: '视频任务已恢复，等待 API Key',
+            error: `视频 job id 已保存（${task.remoteTaskId || '直接下载'}）。配置中转站 API Key 后点击「继续轮询」。`,
+          });
+        }
+      } else {
+        this.patchTask(taskId, {
+          phase: 'failed',
+          progress: 0,
+          statusText: '提交状态未知，请手动确认后重试',
+          error:
+            '页面在视频提交响应返回前关闭，尚未保存到 job id，无法确认云端是否已创建任务。请先到中转站后台核对，再决定是否重新提交，避免重复计费。',
+        });
+      }
+      return;
+    }
+
+    if (task.phase === 'analyzing_video') {
+      if (task.videoBlob) this.retryAnalysis(taskId);
+      else if (task.remoteTaskId && hasRelayCredentials(cfg)) this.resumeVideoTask(taskId, cfg);
+      else {
+        this.patchTask(taskId, {
+          phase: 'failed',
+          statusText: '任务已恢复，但缺少可分析的视频',
+          error: '请重新上传源视频，或提供远端任务与 API 配置后继续。',
+        });
+      }
+      return;
+    }
+
+    if (task.phase === 'extracting_frames') {
+      if (task.videoBlob && task.motionStats) this.startExtractAndSave(taskId);
+      else if (task.videoBlob) this.retryAnalysis(taskId);
+      else {
+        this.patchTask(taskId, {
+          phase: 'failed',
+          statusText: '抽帧任务已恢复，但缺少源视频',
+          error: '请重新上传源视频后继续抽帧。',
+        });
+      }
     }
   }
 
@@ -477,6 +721,7 @@ class BackgroundTaskQueue {
       phase: 'portrait_ready',
       progress: 100,
       statusText: '正面图已就绪，点此确认',
+      activeOperation: undefined,
       error: undefined,
     });
     return this.tasks.get(task.id)!;
@@ -518,6 +763,7 @@ class BackgroundTaskQueue {
       phase: 'generating_portrait',
       progress: -1,
       statusText: '正在生成正面全身图...',
+      activeOperation: 'text_portrait',
       error: undefined,
     });
 
@@ -617,6 +863,7 @@ class BackgroundTaskQueue {
       phase: 'generating_portrait',
       progress: -1,
       statusText: '正在本地极速抠图...',
+      activeOperation: 'local_cutout',
       error: undefined,
     });
 
@@ -705,6 +952,7 @@ class BackgroundTaskQueue {
       phase: 'generating_portrait',
       progress: -1,
       statusText: '正在 AI 抠图影棚化...',
+      activeOperation: 'ai_cutout',
       error: undefined,
     });
 
@@ -769,6 +1017,9 @@ class BackgroundTaskQueue {
       startedAt,
       videoModel: effectiveModel,
       autoFinish: true,
+      activeOperation: 'video_generate',
+      remoteTaskId: undefined,
+      remoteVideoUrl: undefined,
       corsFallbackUrl: undefined,
       error: undefined,
     });
@@ -800,6 +1051,8 @@ class BackgroundTaskQueue {
             progress: 92,
             statusText: '正在下载 360° 视频...',
             remoteTaskId: submitted.taskId,
+            remoteVideoUrl: submitted.immediateVideoUrl,
+            activeOperation: 'video_poll',
           });
           const mp4 = await downloadVideoBlob(
             effectiveCfg,
@@ -813,6 +1066,7 @@ class BackgroundTaskQueue {
 
         this.patchTask(taskId, {
           remoteTaskId: submitted.taskId,
+          activeOperation: 'video_poll',
           progress: 12,
           statusText: '视频排队中...',
         });
@@ -839,6 +1093,7 @@ class BackgroundTaskQueue {
                   : -1,
               statusText,
               elapsedSec: st.elapsedSec,
+              ...(st.videoUrl ? { remoteVideoUrl: st.videoUrl } : {}),
             });
           },
           ctrl.signal
@@ -871,7 +1126,7 @@ class BackgroundTaskQueue {
 
   resumeVideoTask(taskId: string, cfg: RelayConfig) {
     const task = this.tasks.get(taskId);
-    if (!task || !task.remoteTaskId) return;
+    if (!task || (!task.remoteTaskId && !task.remoteVideoUrl)) return;
 
     const startedAt = task.startedAt || Date.now();
     this.patchTask(taskId, {
@@ -881,36 +1136,41 @@ class BackgroundTaskQueue {
       statusText: '正在恢复视频任务轮询...',
       startedAt,
       autoFinish: true,
+      activeOperation: 'video_poll',
       error: undefined,
     });
     const ctrl = this.resetController(taskId);
     const remoteTaskId = task.remoteTaskId;
+    const remoteVideoUrl = task.remoteVideoUrl;
 
     (async () => {
       try {
-        const mp4 = await pollTurntableVideo(
-          cfg,
-          remoteTaskId,
-          startedAt,
-          (st) => {
-            if (ctrl.signal.aborted || !this.tasks.has(taskId)) return;
-            this.patchTask(taskId, {
-              phase: 'generating_video',
-              progress:
-                st.phase === 'downloading'
-                  ? 95
-                  : st.progress !== undefined
-                  ? Math.max(10, Math.min(92, st.progress))
-                  : -1,
-              statusText:
-                st.phase === 'downloading'
-                  ? '正在下载 MP4...'
-                  : '正在生成 360° 视频...',
-              elapsedSec: st.elapsedSec,
-            });
-          },
-          ctrl.signal
-        );
+        const mp4 = remoteVideoUrl
+          ? await downloadVideoBlob(cfg, { videoUrl: remoteVideoUrl }, ctrl.signal)
+          : await pollTurntableVideo(
+              cfg,
+              remoteTaskId!,
+              startedAt,
+              (st) => {
+                if (ctrl.signal.aborted || !this.tasks.has(taskId)) return;
+                this.patchTask(taskId, {
+                  phase: 'generating_video',
+                  progress:
+                    st.phase === 'downloading'
+                      ? 95
+                      : st.progress !== undefined
+                      ? Math.max(10, Math.min(92, st.progress))
+                      : -1,
+                  statusText:
+                    st.phase === 'downloading'
+                      ? '正在下载 MP4...'
+                      : '正在生成 360° 视频...',
+                  elapsedSec: st.elapsedSec,
+                  ...(st.videoUrl ? { remoteVideoUrl: st.videoUrl } : {}),
+                });
+              },
+              ctrl.signal
+            );
         if (ctrl.signal.aborted || !this.tasks.has(taskId)) return;
         await this.runAnalysisForTask(taskId, mp4, `${task.name}_360.mp4`, ctrl.signal);
       } catch (err: any) {
@@ -953,6 +1213,7 @@ class BackgroundTaskQueue {
       loopInfo: undefined,
       previewSnapshots: [],
       corsFallbackUrl: undefined,
+      activeOperation: 'video_analyze',
       error: undefined,
     });
 
@@ -1108,6 +1369,8 @@ class BackgroundTaskQueue {
       progress: 0,
       statusText: `正在抽取 ${task.targetFrames} 帧...`,
       loopInfo,
+      activeOperation: 'frame_extract',
+      savedAssetId: task.savedAssetId || `asset-${taskId}`,
       error: undefined,
     });
 
@@ -1163,6 +1426,7 @@ class BackgroundTaskQueue {
       if (signal.aborted || !this.tasks.has(taskId)) return;
 
       const saved = await saveAssetToVault({
+        id: snapshotTask.savedAssetId || `asset-${taskId}`,
         name: snapshotTask.name || '新角色',
         style: snapshotTask.style,
         sourceType: snapshotTask.sourceType,

@@ -10,6 +10,25 @@ const mockMotionStats: MotionStats = {
   meanHorizontalShift: 0,
 };
 
+const restoreCfg: RelayConfig = {
+  baseUrl: 'https://relay.example.com/v1',
+  apiKey: 'sk-test',
+  rememberKey: true,
+  imageModel: 'image-model',
+  imageEditModel: 'image-edit-model',
+  imageApiMode: 'auto',
+  videoModel: 'video-model',
+  videoResolution: '720p',
+  videoAdapterPreset: 'json-first-last',
+  videoSubmitPath: '/v1/videos',
+  videoStatusPath: '/v1/videos/{id}',
+  videoContentPath: '/v1/videos/{id}/content',
+  videoRequestFormat: 'json',
+  firstFrameField: 'first_frame_image',
+  lastFrameField: 'last_frame_image',
+  corsProxyUrl: '',
+};
+
 const {
   mockAnalyzeVideoMotion,
   mockExtractResampledFrames,
@@ -18,6 +37,11 @@ const {
   mockSubmitTurntableVideo,
   mockPollTurntableVideo,
   mockDownloadVideoBlob,
+  mockLoadTaskSnapshots,
+  mockSaveTaskSnapshot,
+  mockDeleteTaskSnapshot,
+  mockEditPortrait,
+  mockGeneratePortrait,
 } = vi.hoisted(() => ({
   mockAnalyzeVideoMotion: vi.fn(),
   mockExtractResampledFrames: vi.fn(),
@@ -26,6 +50,11 @@ const {
   mockSubmitTurntableVideo: vi.fn(),
   mockPollTurntableVideo: vi.fn(),
   mockDownloadVideoBlob: vi.fn(),
+  mockLoadTaskSnapshots: vi.fn(),
+  mockSaveTaskSnapshot: vi.fn(),
+  mockDeleteTaskSnapshot: vi.fn(),
+  mockEditPortrait: vi.fn(),
+  mockGeneratePortrait: vi.fn(),
 }));
 
 vi.mock('../../lib/frameExtractor', () => ({
@@ -39,6 +68,16 @@ vi.mock('../vaultStorage', () => ({
   saveGeneratedPortrait: vi.fn(async () => {}),
 }));
 
+vi.mock('../taskStorage', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../taskStorage')>();
+  return {
+    loadTaskSnapshots: mockLoadTaskSnapshots,
+    saveTaskSnapshot: (task: Parameters<typeof actual.saveTaskSnapshot>[0]) =>
+      mockSaveTaskSnapshot(actual.toStoredTaskSnapshot(task)),
+    deleteTaskSnapshot: mockDeleteTaskSnapshot,
+  };
+});
+
 vi.mock('../relayClient', () => ({
   CorsVideoDownloadError: class CorsVideoDownloadError extends Error {
     directUrl: string;
@@ -51,8 +90,8 @@ vi.mock('../relayClient', () => ({
   submitTurntableVideo: mockSubmitTurntableVideo,
   pollTurntableVideo: mockPollTurntableVideo,
   downloadVideoBlob: mockDownloadVideoBlob,
-  editPortrait: vi.fn(),
-  generatePortrait: vi.fn(),
+  editPortrait: mockEditPortrait,
+  generatePortrait: mockGeneratePortrait,
 }));
 
 import {
@@ -61,11 +100,16 @@ import {
   taskQueue,
 } from '../taskQueue';
 
-afterEach(() => {
+afterEach(async () => {
   taskQueue.setCallbacks({});
   for (const t of [...taskQueue.getTasks()]) {
     taskQueue.cancelAndRemoveTask(t.id);
   }
+  await taskQueue.flushPersistence();
+  (taskQueue as any).restored = false;
+  (taskQueue as any).restorePromise = null;
+  (taskQueue as any).persistedFingerprints.clear();
+  (taskQueue as any).pendingPersists.clear();
   mockAnalyzeVideoMotion.mockReset();
   mockExtractResampledFrames.mockReset();
   mockWaitForPageVisible.mockReset();
@@ -74,6 +118,14 @@ afterEach(() => {
   mockSubmitTurntableVideo.mockReset();
   mockPollTurntableVideo.mockReset();
   mockDownloadVideoBlob.mockReset();
+  mockLoadTaskSnapshots.mockReset();
+  mockLoadTaskSnapshots.mockResolvedValue([]);
+  mockSaveTaskSnapshot.mockReset();
+  mockSaveTaskSnapshot.mockResolvedValue(undefined);
+  mockDeleteTaskSnapshot.mockReset();
+  mockDeleteTaskSnapshot.mockResolvedValue(undefined);
+  mockEditPortrait.mockReset();
+  mockGeneratePortrait.mockReset();
 });
 
 describe('BackgroundTaskQueue', () => {
@@ -223,6 +275,144 @@ describe('BackgroundTaskQueue', () => {
     }
   });
 
+  it('deletes a queued snapshot when a task is cancelled before the next flush', async () => {
+    taskQueue.createBaseTask({ id: 'task-cancel-persist', name: '取消持久化' });
+    await taskQueue.flushPersistence();
+    mockDeleteTaskSnapshot.mockClear();
+
+    taskQueue.cancelAndRemoveTask('task-cancel-persist');
+    await taskQueue.flushPersistence();
+
+    expect(mockDeleteTaskSnapshot).toHaveBeenCalledWith('task-cancel-persist');
+  });
+
+  it('restores persisted portrait Blobs with fresh object URLs and no duplicate API call', async () => {
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    let urlSeq = 0;
+    URL.createObjectURL = vi.fn(() => `blob:restored-${++urlSeq}`);
+    URL.revokeObjectURL = vi.fn();
+
+    try {
+      const portraitBlob = new Blob(['portrait'], { type: 'image/png' });
+      const uploadedBlob = new Blob(['upload'], { type: 'image/jpeg' });
+      taskQueue.createBaseTask({
+        id: 'task-restore-ready',
+        name: '已恢复正面图',
+        phase: 'portrait_ready',
+        portraitBlob,
+        portraitUrl: 'blob:expired',
+        uploadedBlob,
+        uploadedUrl: 'blob:also-expired',
+      });
+      await taskQueue.flushPersistence();
+      const stored = mockSaveTaskSnapshot.mock.calls.find(
+        ([task]) => task.id === 'task-restore-ready'
+      )?.[0];
+      expect(stored).toBeTruthy();
+      expect(stored.portraitUrl).toBeUndefined();
+      expect(stored.uploadedUrl).toBeUndefined();
+      expect(stored.portraitBlob).toBe(portraitBlob);
+
+      taskQueue.cancelAndRemoveTask('task-restore-ready');
+      mockLoadTaskSnapshots.mockResolvedValue([stored]);
+      await taskQueue.restoreFromStorage(restoreCfg);
+
+      const restored = taskQueue.getTask('task-restore-ready');
+      expect(restored?.phase).toBe('portrait_ready');
+      expect(restored?.portraitBlob).toBe(portraitBlob);
+      expect(restored?.uploadedBlob).toBe(uploadedBlob);
+      expect(restored?.portraitUrl).toMatch(/^blob:restored-/);
+      expect(restored?.uploadedUrl).toMatch(/^blob:restored-/);
+      expect(mockGeneratePortrait).not.toHaveBeenCalled();
+      expect(mockEditPortrait).not.toHaveBeenCalled();
+      expect(mockPollTurntableVideo).not.toHaveBeenCalled();
+    } finally {
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+    }
+  });
+
+  it('automatically resumes a restored remote video job by id', async () => {
+    taskQueue.createBaseTask({
+      id: 'task-restore-video',
+      name: '续跑视频',
+      phase: 'generating_video',
+      step: 2,
+      remoteTaskId: 'remote-job-789',
+      activeOperation: 'video_poll',
+      autoFinish: true,
+      startedAt: Date.now() - 60_000,
+    });
+    await taskQueue.flushPersistence();
+    const stored = mockSaveTaskSnapshot.mock.calls.find(
+      ([task]) => task.id === 'task-restore-video'
+    )?.[0];
+    taskQueue.cancelAndRemoveTask('task-restore-video');
+    mockLoadTaskSnapshots.mockResolvedValue([stored]);
+    mockPollTurntableVideo.mockReturnValue(new Promise(() => {}));
+
+    await taskQueue.restoreFromStorage(restoreCfg);
+
+    expect(mockPollTurntableVideo).toHaveBeenCalledTimes(1);
+    expect(mockPollTurntableVideo.mock.calls[0][1]).toBe('remote-job-789');
+    expect(mockSubmitTurntableVideo).not.toHaveBeenCalled();
+    expect(taskQueue.getTask('task-restore-video')?.phase).toBe('generating_video');
+  });
+
+  it('restores cloud image inputs for manual retry without charging a duplicate generation', async () => {
+    const uploadedBlob = new Blob(['source-photo'], { type: 'image/png' });
+    taskQueue.createBaseTask({
+      id: 'task-restore-ai-image',
+      name: '恢复云端预处理',
+      entryTab: 'photo',
+      sourceType: 'photo-to-3d',
+      phase: 'generating_portrait',
+      activeOperation: 'ai_cutout',
+      uploadedBlob,
+    });
+    await taskQueue.flushPersistence();
+    const stored = mockSaveTaskSnapshot.mock.calls.find(
+      ([task]) => task.id === 'task-restore-ai-image'
+    )?.[0];
+    taskQueue.cancelAndRemoveTask('task-restore-ai-image');
+    mockLoadTaskSnapshots.mockResolvedValue([stored]);
+
+    await taskQueue.restoreFromStorage(restoreCfg);
+
+    const restored = taskQueue.getTask('task-restore-ai-image');
+    expect(restored?.phase).toBe('failed');
+    expect(restored?.uploadedBlob).toBe(uploadedBlob);
+    expect(restored?.error).toContain('没有可续查的 job id');
+    expect(mockEditPortrait).not.toHaveBeenCalled();
+    expect(mockGeneratePortrait).not.toHaveBeenCalled();
+  });
+
+  it('does not blindly resubmit a video when no remote job id was saved', async () => {
+    const portraitBlob = new Blob(['portrait'], { type: 'image/png' });
+    taskQueue.createBaseTask({
+      id: 'task-restore-unknown-submit',
+      name: '提交状态未知',
+      phase: 'generating_video',
+      activeOperation: 'video_generate',
+      portraitBlob,
+      step: 2,
+    });
+    await taskQueue.flushPersistence();
+    const stored = mockSaveTaskSnapshot.mock.calls.find(
+      ([task]) => task.id === 'task-restore-unknown-submit'
+    )?.[0];
+    taskQueue.cancelAndRemoveTask('task-restore-unknown-submit');
+    mockLoadTaskSnapshots.mockResolvedValue([stored]);
+
+    await taskQueue.restoreFromStorage(restoreCfg);
+
+    expect(taskQueue.getTask('task-restore-unknown-submit')?.phase).toBe('failed');
+    expect(taskQueue.getTask('task-restore-unknown-submit')?.error).toContain('避免重复计费');
+    expect(mockSubmitTurntableVideo).not.toHaveBeenCalled();
+    expect(mockPollTurntableVideo).not.toHaveBeenCalled();
+  });
+
   it('retryAnalysis transitions a failed task with videoBlob back to analyzing_video', () => {
     const spy = vi
       .spyOn(taskQueue as any, 'runAnalysisForTask')
@@ -315,6 +505,7 @@ describe('BackgroundTaskQueue', () => {
     expect(mockExtractResampledFrames).toHaveBeenCalledTimes(1);
     expect(mockSaveAssetToVault).toHaveBeenCalledTimes(1);
     expect(onAssetSaved).toHaveBeenCalledWith(savedAsset, 't-auto-finish');
+    expect(mockSaveAssetToVault.mock.calls[0][0].id).toBe('asset-t-auto-finish');
     expect(taskQueue.getTask('t-auto-finish')).toBeUndefined();
   });
 

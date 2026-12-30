@@ -202,6 +202,15 @@ export interface CreationTask {
   createdAt: number;
   updatedAt: number;
   error?: string;
+  /** Last local/remote operation, persisted so an interrupted task can resume safely. */
+  activeOperation?:
+    | 'text_portrait'
+    | 'local_cutout'
+    | 'ai_cutout'
+    | 'video_generate'
+    | 'video_poll'
+    | 'video_analyze'
+    | 'frame_extract';
   // Step 1
   uploadedBlob?: Blob;
   uploadedUrl?: string;
@@ -216,6 +225,8 @@ export interface CreationTask {
   videoSeconds: 5 | 6 | 8 | 10;
   videoResolution: VideoResolution;
   remoteTaskId?: string;
+  /** Saved when submission returns a direct MP4 URL or polling reaches download. */
+  remoteVideoUrl?: string;
   corsFallbackUrl?: string;
   // Step 3
   videoBlob?: Blob;

@@ -274,9 +274,8 @@ export default function App() {
     [activeAsset?.id, refreshVaultMetas, showToast, t]
   );
 
-  // Wire background task queue callbacks & restore any resumable video tasks
+  // Wire callbacks before restoring tasks: restored jobs may finish immediately.
   useEffect(() => {
-    taskQueue.restoreFromSession();
     taskQueue.setCallbacks({
       onNotify: showToast,
       onAssetSaved: async (saved, taskId) => {
@@ -306,6 +305,12 @@ export default function App() {
         }
       },
     });
+    void taskQueue.restoreFromStorage(loadRelayConfig());
+    const flushTasks = () => {
+      void taskQueue.flushPersistence();
+    };
+    window.addEventListener('pagehide', flushTasks);
+    return () => window.removeEventListener('pagehide', flushTasks);
   }, [refreshVaultMetas, showToast, t]);
 
   const openNewCreator = useCallback((initialTab: CreatorEntryTab = 'text') => {
