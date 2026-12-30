@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  VIBESHELL_TOPUP_URL,
+  buildReadableError,
+  isInsufficientCreditError,
+} from '../../services/relayClient';
+import {
   VIDEO_MODEL_SUGGESTIONS,
   applyCorsProxy,
   coerceDurationForModel,
@@ -164,6 +169,54 @@ describe('relayConfig URL normalization', () => {
     expect(coerceDurationForModel(5, veoCaps)).toBe(6);
     expect(coerceDurationForModel(10, veoCaps)).toBe(8);
     expect(coerceDurationForModel(6, veoCaps)).toBe(6);
+  });
+
+  it('detects insufficient credit errors and classifies HTTP 429 insufficient_quota properly', () => {
+    expect(VIBESHELL_TOPUP_URL).toBe('https://vibeshell.ai/billing/?from=mawari');
+
+    expect(
+      isInsufficientCreditError(
+        'Insufficient credit for this video request (estimated $0.3600, available $0.2000). Please top up credits.'
+      )
+    ).toBe(true);
+    expect(isInsufficientCreditError('HTTP 402 payment required')).toBe(true);
+    expect(isInsufficientCreditError('error code: insufficient_quota')).toBe(true);
+    expect(isInsufficientCreditError('中转站账户余额或额度不足（HTTP 429）')).toBe(true);
+    expect(isInsufficientCreditError('余额不足，请充值')).toBe(true);
+
+    expect(isInsufficientCreditError('Too many concurrent video requests (limit 2).')).toBe(false);
+    expect(isInsufficientCreditError('API Key 无效或无权限（HTTP 401）')).toBe(false);
+    expect(
+      isInsufficientCreditError(
+        'pi-H3 1080p requires 5s, 2 steps, 16:9 or 9:16, text only, no megapixels.'
+      )
+    ).toBe(false);
+    expect(isInsufficientCreditError('')).toBe(false);
+    expect(isInsufficientCreditError(null)).toBe(false);
+
+    const vibeShellQuotaBody = JSON.stringify({
+      error: {
+        message:
+          'Insufficient credit for this video request (estimated $0.3600, available $0.2000). Please top up credits.',
+        type: 'insufficient_quota',
+        code: 'insufficient_quota',
+      },
+    });
+    const formattedQuota = buildReadableError(429, vibeShellQuotaBody, '提交 360° 视频任务失败');
+    expect(formattedQuota).toContain('中转站账户余额或额度不足（HTTP 429）');
+    expect(formattedQuota).toContain('Insufficient credit');
+    expect(isInsufficientCreditError(formattedQuota)).toBe(true);
+
+    const rateLimitBody = JSON.stringify({
+      error: {
+        message: 'Too many concurrent video requests (limit 2).',
+        type: 'rate_limit_error',
+        code: 'concurrent_video_limit',
+      },
+    });
+    const formattedRateLimit = buildReadableError(429, rateLimitBody, '提交 360° 视频任务失败');
+    expect(formattedRateLimit).toContain('请求过于频繁或触发并发上限（HTTP 429）');
+    expect(isInsufficientCreditError(formattedRateLimit)).toBe(false);
   });
 });
 

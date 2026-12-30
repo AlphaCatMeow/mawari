@@ -54,10 +54,11 @@ import {
   hasRelayCredentials,
 } from '../services/relayConfig';
 import {
-  VIBESHELL_TOPUP_URL,
+  extractErrorTopupUrl,
   fetchRemoteVideoModels,
   isInsufficientCreditError,
 } from '../services/relayClient';
+import { startVibeShellConnect } from '../services/vibeshellConnect';
 import {
   deleteGeneratedPortrait,
   listGeneratedPortraits,
@@ -1009,7 +1010,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                   <div className="flex flex-wrap items-center gap-2 pl-6">
                     {showTopUpLink && (
                       <a
-                        href={VIBESHELL_TOPUP_URL}
+                        href={extractErrorTopupUrl(errorMsg, relayConfig.baseUrl)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1.5 h-7 px-3 rounded-lg bg-[#1A7F74] hover:bg-[#156960] text-white font-bold shadow-xs transition"
@@ -1290,14 +1291,24 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       {!hasKey && (
-                        <button
-                          type="button"
-                          onClick={onOpenSettings}
-                          className="h-10 px-3.5 rounded-xl border border-[#D97706]/40 bg-[#FEF3C7] text-[#92400E] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <KeyRound className="w-3.5 h-3.5" />
-                          {t('creator.configKeyFirst')}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => startVibeShellConnect(relayConfig.baseUrl)}
+                            className="h-10 px-3.5 rounded-xl bg-[#1E2B4F] hover:bg-[#16213E] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-[#6EE7B7]" />
+                            {t('creator.connectVibeShell')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={onOpenSettings}
+                            className="h-10 px-3.5 rounded-xl border border-[#D97706]/40 bg-[#FEF3C7] text-[#92400E] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                            {t('creator.configKeyFirst')}
+                          </button>
+                        </>
                       )}
                       <button
                         type="button"

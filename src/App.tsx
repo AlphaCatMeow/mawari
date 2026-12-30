@@ -19,6 +19,12 @@ import {
   saveRelayConfig,
 } from './services/relayConfig';
 import {
+  type VibeShellAccountInfo,
+  consumeTopupCancelledFlag,
+  consumeVibeShellConnectCallback,
+  fetchVibeShellAccount,
+} from './services/vibeshellConnect';
+import {
   deleteAssetFromVault,
   getActiveAssetId,
   listAssetsMeta,
@@ -67,6 +73,7 @@ export default function App() {
   const { t } = useI18n();
   const [mode, setMode] = useState<'stage' | 'vault'>('stage');
   const [relayConfig, setRelayConfig] = useState<RelayConfig>(() => loadRelayConfig());
+  const [vibeShellAccount, setVibeShellAccount] = useState<VibeShellAccountInfo | null>(null);
   const [settings, setSettings] = useState<StageSettings>(DEFAULT_STAGE_SETTINGS);
 
   const [vaultMetas, setVaultMetas] = useState<CharacterAssetMeta[]>([]);
@@ -161,6 +168,70 @@ export default function App() {
       cancelled = true;
     };
   }, [refreshVaultMetas]);
+
+  const refreshVibeShellAccount = useCallback(async (overrideCfg?: RelayConfig) => {
+    const cfg = overrideCfg || relayConfig;
+    const info = await fetchVibeShellAccount(cfg);
+    setVibeShellAccount(info);
+    return info;
+  }, [relayConfig]);
+
+  // Handle one-click VibeShell Connect callback & cancelled top-up flag
+  useEffect(() => {
+    if (consumeTopupCancelledFlag()) {
+      showToast(t('app.topupCancelled'));
+    }
+    let cancelled = false;
+    consumeVibeShellConnectCallback().then((result) => {
+      if (cancelled || !result) return;
+      if (result.status === 'connected') {
+        setRelayConfig((prev) => {
+          const next: RelayConfig = {
+            ...prev,
+            baseUrl: result.baseUrl,
+            apiKey: result.apiKey,
+            rememberKey: true,
+          };
+          saveRelayConfig(next);
+          return next;
+        });
+        setVibeShellAccount(result.account);
+        const bal = Number(result.account.billing.total_available_usd ?? 0).toFixed(2);
+        const name = result.account.user.name || `#${result.account.user.id}`;
+        showToast(t('app.connectSuccess', { name, balance: bal }));
+        fetchVibeShellAccount({ baseUrl: result.baseUrl, apiKey: result.apiKey, corsProxyUrl: '' }).then((fresh) => {
+          if (!cancelled && fresh) setVibeShellAccount(fresh);
+        });
+      } else if (result.status === 'cancelled') {
+        showToast(t('app.connectCancelled'));
+      } else {
+        showToast(t('app.connectFailed', { msg: result.message }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [showToast, t]);
+
+  // Keep VibeShell balance synced on credential changes and tab focus
+  useEffect(() => {
+    let cancelled = false;
+    const ac = new AbortController();
+    fetchVibeShellAccount(relayConfig, ac.signal).then((info) => {
+      if (!cancelled) setVibeShellAccount(info);
+    });
+    const onFocus = () => {
+      fetchVibeShellAccount(relayConfig).then((info) => {
+        if (!cancelled) setVibeShellAccount(info);
+      });
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      cancelled = true;
+      ac.abort();
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [relayConfig.baseUrl, relayConfig.apiKey, relayConfig.corsProxyUrl]);
 
   const handleSettingsChange = useCallback((patch: Partial<StageSettings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
@@ -530,6 +601,7 @@ export default function App() {
         stageTheme={settings.theme}
         onThemeChange={handleThemeChange}
         hasRelayKey={hasRelayCredentials(relayConfig)}
+        vibeShellBalance={vibeShellAccount?.billing?.total_available_usd ?? null}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenCreator={() => openNewCreator('text')}
         onImportClick={() => importInputRef.current?.click()}
@@ -739,9 +811,14 @@ export default function App() {
       <RelaySettingsModal
         open={settingsOpen}
         config={relayConfig}
+        vibeShellAccount={vibeShellAccount}
+        onRefreshAccount={() => {
+          refreshVibeShellAccount();
+        }}
         onClose={() => setSettingsOpen(false)}
         onSave={(next) => {
           setRelayConfig(next);
+          refreshVibeShellAccount(next);
           showToast(t('app.relaySaved'));
         }}
       />
