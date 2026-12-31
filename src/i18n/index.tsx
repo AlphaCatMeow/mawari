@@ -60,6 +60,7 @@ export function getLocalizedStyleLabel(style: StylePresetId, locale: Locale): st
 
 const PRESET_NAMES: Record<string, Record<Locale, string>> = {
   // Built-in 360° presets
+  'builtin-oufen-jiaren': { zh: '藕粉佳人', en: 'Pink Chiffon Muse', ja: '藕粉佳人' },
   'builtin-christmas-french-plaid': { zh: '法式复古格裙', en: 'Retro Plaid Skirt', ja: 'レトロチェック' },
   'builtin-jinchai-yingxia': { zh: '金钗映霞', en: 'Golden Hairpin Crimson', ja: '金釵映霞' },
   'builtin-bailianhua': { zh: '白莲花', en: 'Pure Knitwear', ja: '白蓮花' },
@@ -70,6 +71,8 @@ const PRESET_NAMES: Record<string, Record<Locale, string>> = {
   'builtin-zhushazhi': { zh: '朱砂痣', en: 'Crimson Velvet', ja: '朱砂痣' },
   'builtin-anime-01': { zh: '银发动漫少女', en: 'Silver-Hair Anime Girl', ja: '銀髪アニメ少女' },
   'builtin-realistic-01': { zh: '写实影棚女生', en: 'Studio Woman', ja: 'スタジオ実写女性' },
+  // Standalone preset portraits
+  'preset-oufen-jiaren': { zh: '藕粉佳人', en: 'Pink Chiffon Muse', ja: '藕粉佳人' },
   // Christmas preset portraits
   'preset-christmas-cape': { zh: '墨绿圣诞斗篷', en: 'Green Holiday Cape', ja: '深緑ケープ' },
   'preset-christmas-red-boots': { zh: '圣诞红裙长靴', en: 'Red Dress & Boots', ja: '赤ドレス＆ブーツ' },

@@ -153,6 +153,7 @@ describe('BackgroundTaskQueue', () => {
     expect(list.map((t) => t.id)).toEqual([t2.id, t1.id]);
 
     expect(isTaskRunning(t1)).toBe(true);
+    expect(t1.photoMode).toBe('cutout-studio');
     expect(isTaskActionNeeded(t1)).toBe(false);
     expect(isTaskRunning(t2)).toBe(false);
     expect(isTaskActionNeeded(t2)).toBe(true);

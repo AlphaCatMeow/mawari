@@ -8,6 +8,11 @@ import {
   normalizeRelayUrl,
   parseVideoModelCapabilities,
 } from './relayConfig';
+import {
+  VIBESHELL_APP_ID,
+  buildVibeShellTopupUrl,
+  isVibeShellBaseUrl,
+} from './vibeshellConnect';
 
 const ACTIVE_TASK_STORAGE_KEY = 'spinatelier_active_video_task_v1';
 
@@ -54,14 +59,66 @@ function buildAuthHeaders(cfg: RelayConfig, json = true): Record<string, string>
   if (cfg.apiKey.trim()) {
     headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
   }
+  if (isVibeShellBaseUrl(cfg.baseUrl)) {
+    headers['X-VibeShell-App'] = VIBESHELL_APP_ID;
+  }
   if (json) {
     headers['Content-Type'] = 'application/json';
   }
   return headers;
 }
 
-function buildReadableError(status: number, rawBody: string, fallback: string): string {
+export const VIBESHELL_TOPUP_URL = 'https://vibeshell.ai/billing/?from=mawari';
+
+export interface QuotaErrorDetails {
+  availableUsd?: number;
+  estimatedUsd?: number;
+  shortfallUsd?: number;
+  topupUrl?: string;
+}
+
+export function extractQuotaDetails(rawBody: string): QuotaErrorDetails | null {
+  try {
+    const parsed = JSON.parse(rawBody);
+    const err = parsed?.error;
+    if (!err || typeof err !== 'object') return null;
+    const out: QuotaErrorDetails = {};
+    if (typeof err.available_usd === 'number') out.availableUsd = err.available_usd;
+    if (typeof err.estimated_usd === 'number') out.estimatedUsd = err.estimated_usd;
+    if (typeof err.shortfall_usd === 'number') out.shortfallUsd = err.shortfall_usd;
+    if (typeof err.topup_url === 'string' && err.topup_url.trim()) out.topupUrl = err.topup_url.trim();
+    return Object.keys(out).length > 0 ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+export function extractErrorTopupUrl(message?: string | null, baseUrl?: string): string {
+  const text = message || '';
+  let amount: number | undefined;
+  const estMatch = text.match(/estimated\s+\$(\d+(?:\.\d+)?)/i);
+  const availMatch = text.match(/available\s+\$(\d+(?:\.\d+)?)/i);
+  if (estMatch && availMatch) {
+    const shortfall = Number(estMatch[1]) - Number(availMatch[1]);
+    if (Number.isFinite(shortfall) && shortfall > 0) {
+      amount = Math.ceil(shortfall);
+    }
+  }
+  return buildVibeShellTopupUrl({ amount, baseUrl });
+}
+
+const INSUFFICIENT_CREDIT_RE =
+  /insufficient[\s_-]*(credit|balance|quota|funds)|top\s*up|payment\s*required|exceeded\s+(your\s+)?(current\s+)?quota|quota\s+exhausted|daily_quota_exceeded|http\s*402|余额(?:或额度)?不足|额度不足|余额已用尽/i;
+
+export function isInsufficientCreditError(message?: string | null): boolean {
+  if (!message) return false;
+  return INSUFFICIENT_CREDIT_RE.test(message);
+}
+
+export function buildReadableError(status: number, rawBody: string, fallback: string): string {
   let serverMsg = '';
+  let errorCode = '';
+  let errorType = '';
   try {
     const parsed = JSON.parse(rawBody);
     serverMsg =
@@ -71,15 +128,28 @@ function buildReadableError(status: number, rawBody: string, fallback: string): 
       parsed?.detail ||
       '';
     if (typeof serverMsg !== 'string') serverMsg = JSON.stringify(serverMsg);
+    errorCode = String(parsed?.error?.code || parsed?.code || '');
+    errorType = String(parsed?.error?.type || '');
   } catch {
     serverMsg = rawBody.slice(0, 220).trim();
   }
 
-  if (status === 401 || status === 403) {
-    return `API Key 无效或无权限（HTTP ${status}）${serverMsg ? `：${serverMsg}` : ''}`;
+  const isCreditErr =
+    status === 402 ||
+    /^(insufficient_quota|insufficient_balance|insufficient_credits|daily_quota_exceeded|payment_required)$/i.test(
+      errorCode
+    ) ||
+    /^(insufficient_quota|insufficient_balance)$/i.test(errorType) ||
+    isInsufficientCreditError(serverMsg);
+
+  if (status === 401) {
+    return `API Key 无效或无权限（HTTP 401）${serverMsg ? `：${serverMsg}` : ''}`;
   }
-  if (status === 402) {
-    return `中转站账户余额或额度不足（HTTP 402）${serverMsg ? `：${serverMsg}` : ''}`;
+  if (isCreditErr) {
+    return `中转站账户余额或额度不足（HTTP ${status}）${serverMsg ? `：${serverMsg}` : ''}`;
+  }
+  if (status === 403) {
+    return `API Key 无效或无权限（HTTP 403）${serverMsg ? `：${serverMsg}` : ''}`;
   }
   if (status === 404) {
     return `接口路径或模型不存在（HTTP 404），请检查 Base URL 与模型 ID${serverMsg ? `：${serverMsg}` : ''}`;
@@ -462,6 +532,9 @@ export async function fetchRemoteVideoModels(
     if (cfg.apiKey.trim()) {
       headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
     }
+    if (isVibeShellBaseUrl(cfg.baseUrl)) {
+      headers['X-VibeShell-App'] = VIBESHELL_APP_ID;
+    }
     const res = await fetch(url, { method: 'GET', headers, signal });
     if (!res.ok) return {};
     const json = await res.json();
@@ -687,6 +760,9 @@ export async function downloadVideoBlob(
     const headers: Record<string, string> = {};
     if (!opts.videoUrl && cfg.apiKey.trim()) {
       headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
+    }
+    if (!opts.videoUrl && isVibeShellBaseUrl(cfg.baseUrl)) {
+      headers['X-VibeShell-App'] = VIBESHELL_APP_ID;
     }
     const res = await fetch(proxiedUrl, { method: 'GET', headers, signal });
     if (!res.ok) {

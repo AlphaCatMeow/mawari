@@ -53,7 +53,12 @@ import {
   getVideoModelCapabilities,
   hasRelayCredentials,
 } from '../services/relayConfig';
-import { fetchRemoteVideoModels } from '../services/relayClient';
+import {
+  extractErrorTopupUrl,
+  fetchRemoteVideoModels,
+  isInsufficientCreditError,
+} from '../services/relayClient';
+import { startVibeShellConnect } from '../services/vibeshellConnect';
 import {
   deleteGeneratedPortrait,
   listGeneratedPortraits,
@@ -260,7 +265,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
     CHARACTER_ARCHETYPE_PRESETS[0].description
   );
   const [draftAutoPureWhite, setDraftAutoPureWhite] = useState(true);
-  const [draftPhotoMode, setDraftPhotoMode] = useState<'cutout-studio' | 'fullbody-normalize'>('fullbody-normalize');
+  const [draftPhotoMode, setDraftPhotoMode] = useState<'cutout-studio' | 'fullbody-normalize'>('cutout-studio');
   const [draftTolerance, setDraftTolerance] = useState(30);
   const [draftFeather, setDraftFeather] = useState(true);
   const [draftUploadedBlob, setDraftUploadedBlob] = useState<Blob | null>(null);
@@ -388,7 +393,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
     setDraftName(CHARACTER_ARCHETYPE_PRESETS[0].name);
     setDraftDescription(CHARACTER_ARCHETYPE_PRESETS[0].description);
     setDraftAutoPureWhite(true);
-    setDraftPhotoMode('fullbody-normalize');
+    setDraftPhotoMode('cutout-studio');
     setDraftTolerance(30);
     setDraftFeather(true);
     setDraftUploadedBlob(null);
@@ -993,10 +998,28 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-              {activeTask &&
-                (activeTask.videoBlob || (!activeTask.videoBlob && activeTask.remoteTaskId && step === 3)) && (
+              {(() => {
+                const showTopUpLink = isInsufficientCreditError(errorMsg);
+                const showTaskActions = Boolean(
+                  activeTask &&
+                    (activeTask.videoBlob ||
+                      (!activeTask.videoBlob && activeTask.remoteTaskId && step === 3))
+                );
+                if (!showTopUpLink && !showTaskActions) return null;
+                return (
                   <div className="flex flex-wrap items-center gap-2 pl-6">
-                    {activeTask.videoBlob && (
+                    {showTopUpLink && (
+                      <a
+                        href={extractErrorTopupUrl(errorMsg, relayConfig.baseUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 h-7 px-3 rounded-lg bg-[#1A7F74] hover:bg-[#156960] text-white font-bold shadow-xs transition"
+                      >
+                        {t('relay.topUpCredits')}
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                    {activeTask && activeTask.videoBlob && (
                       <button
                         type="button"
                         onClick={handleDownloadTaskVideo}
@@ -1006,7 +1029,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                         {t('creator.downloadRawMp4')}
                       </button>
                     )}
-                    {activeTask.videoBlob && !activeTask.motionStats && (
+                    {activeTask && activeTask.videoBlob && !activeTask.motionStats && (
                       <button
                         type="button"
                         onClick={handleRetryAnalysis}
@@ -1016,7 +1039,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                         {t('creator.retryAnalyzeBtn')}
                       </button>
                     )}
-                    {activeTask.videoBlob && activeTask.motionStats && (
+                    {activeTask && activeTask.videoBlob && activeTask.motionStats && (
                       <button
                         type="button"
                         onClick={handleStartExtract}
@@ -1026,7 +1049,7 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                         {t('creator.retryExtractBtn')}
                       </button>
                     )}
-                    {!activeTask.videoBlob && activeTask.remoteTaskId && step === 3 && (
+                    {activeTask && !activeTask.videoBlob && activeTask.remoteTaskId && step === 3 && (
                       <button
                         type="button"
                         onClick={handleResumeVideo}
@@ -1037,7 +1060,8 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
                       </button>
                     )}
                   </div>
-                )}
+                );
+              })()}
             </div>
           )}
 
@@ -1267,14 +1291,24 @@ export const CreatorModal: React.FC<CreatorModalProps> = ({
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       {!hasKey && (
-                        <button
-                          type="button"
-                          onClick={onOpenSettings}
-                          className="h-10 px-3.5 rounded-xl border border-[#D97706]/40 bg-[#FEF3C7] text-[#92400E] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <KeyRound className="w-3.5 h-3.5" />
-                          {t('creator.configKeyFirst')}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => startVibeShellConnect(relayConfig.baseUrl)}
+                            className="h-10 px-3.5 rounded-xl bg-[#1E2B4F] hover:bg-[#16213E] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-[#6EE7B7]" />
+                            {t('creator.connectVibeShell')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={onOpenSettings}
+                            className="h-10 px-3.5 rounded-xl border border-[#D97706]/40 bg-[#FEF3C7] text-[#92400E] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                            {t('creator.configKeyFirst')}
+                          </button>
+                        </>
                       )}
                       <button
                         type="button"

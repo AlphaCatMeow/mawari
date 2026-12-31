@@ -38,6 +38,7 @@ interface TopNavProps {
   stageTheme: StageThemeId;
   onThemeChange: (theme: StageThemeId) => void;
   hasRelayKey: boolean;
+  vibeShellBalance?: number | null;
   onOpenSettings: () => void;
   onOpenCreator: () => void;
   onImportClick: () => void;
@@ -59,6 +60,7 @@ export const TopNav: React.FC<TopNavProps> = ({
   stageTheme,
   onThemeChange,
   hasRelayKey,
+  vibeShellBalance,
   onOpenSettings,
   onOpenCreator,
   onImportClick,
@@ -266,6 +268,11 @@ export const TopNav: React.FC<TopNavProps> = ({
           />
           <KeyRound className="w-3.5 h-3.5 text-[#5D5851]" />
           <span className="hidden md:inline">{t('nav.relay')}</span>
+          {hasRelayKey && typeof vibeShellBalance === 'number' && Number.isFinite(vibeShellBalance) && (
+            <span className="hidden sm:inline font-mono-num text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-[#E5F4F1] text-[#1A7F74]">
+              ${vibeShellBalance.toFixed(2)}
+            </span>
+          )}
         </button>
 
         {/* Import */}
