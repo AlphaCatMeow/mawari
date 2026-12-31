@@ -9,6 +9,12 @@ export interface BuiltinPortraitPreset {
 
 export const BUILTIN_PORTRAIT_PRESETS: BuiltinPortraitPreset[] = [
   {
+    id: 'preset-oufen-jiaren',
+    name: '藕粉佳人',
+    style: 'realistic',
+    imageUrl: './presets/portraits/oufen_jiaren.png',
+  },
+  {
     id: 'preset-christmas-cape',
     name: '墨绿圣诞斗篷',
     style: 'realistic',
@@ -109,6 +115,7 @@ interface PresetManifest {
 export const DEFAULT_BUILTIN_ASSET_ID = 'builtin-christmas-cape';
 
 const BUILTIN_SLUGS = [
+  'oufen-jiaren',
   'christmas-french-plaid',
   'jinchai-yingxia',
   'bailianhua',
@@ -122,6 +129,8 @@ const BUILTIN_SLUGS = [
 ] as const;
 
 const BUILTIN_ID_TO_SLUG: Record<string, (typeof BUILTIN_SLUGS)[number]> = {
+  'builtin-oufen-jiaren': 'oufen-jiaren',
+  'oufen-jiaren': 'oufen-jiaren',
   'builtin-christmas-french-plaid': 'christmas-french-plaid',
   'christmas-french-plaid': 'christmas-french-plaid',
   'builtin-jinchai-yingxia': 'jinchai-yingxia',
@@ -145,6 +154,30 @@ const BUILTIN_ID_TO_SLUG: Record<string, (typeof BUILTIN_SLUGS)[number]> = {
 };
 
 export const BUILTIN_ASSET_METAS: CharacterAssetMeta[] = [
+  {
+    id: 'builtin-oufen-jiaren',
+    name: '藕粉佳人',
+    subtitle: 'Realistic · 120 帧无缝循环',
+    style: 'realistic',
+    sourceType: 'builtin',
+    favorite: false,
+    note: '内置预设：藕粉佳人浅粉纱衣造型，120 帧 360° 均匀旋转，附原始旋转视频。',
+    frontImageUrl: './presets/oufen-jiaren/front.png',
+    thumbnailUrl: './presets/oufen-jiaren/front.png',
+    frameCount: 120,
+    width: 540,
+    height: 960,
+    loopStart: 0,
+    loopEnd: 123,
+    totalFrames: 124,
+    tailStatic: false,
+    closureGap: 1.1295989938411448,
+    closureQuality: 'good',
+    hasVideo: true,
+    preMatted: true,
+    createdAt: 1766507500000,
+    updatedAt: 1766507500000,
+  },
   {
     id: 'builtin-christmas-french-plaid',
     name: '法式复古格裙',
