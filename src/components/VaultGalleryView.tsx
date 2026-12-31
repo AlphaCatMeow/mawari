@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { CharacterAsset, CharacterAssetMeta } from '../types/asset';
 import { computeScrubFrame } from '../lib/motionAnalyzer';
+import { preloadImageFrames } from '../lib/imagePreloader';
 import { formatBytes, loadVaultCoverUrl } from '../services/vaultStorage';
 import { isBuiltinAssetId } from '../lib/builtinPresets';
 import { getLocalizedPresetName, getLocalizedStyleLabel, useI18n } from '../i18n';
@@ -50,7 +51,17 @@ const ScrubCard: React.FC<{
   const [hovering, setHovering] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const loadingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const previewRatioRef = useRef(0);
+  const preloadedImagesRef = useRef<Array<HTMLImageElement | null>>([]);
   const isBuiltin = isBuiltinAssetId(meta.id);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const displayName = getLocalizedPresetName(meta.id, meta.name, locale);
 
   useEffect(() => {
@@ -73,7 +84,21 @@ const ScrubCard: React.FC<{
     try {
       const asset = await onLoadFrames(meta);
       if (asset?.frames?.length) {
-        setFrames(asset.frames);
+        // A URL manifest alone is not enough: decode all frames before scrubbing,
+        // otherwise the first hover stalls while <img> fetches each frame on demand.
+        const images = await preloadImageFrames(asset.frames);
+        if (!mountedRef.current) return;
+        preloadedImagesRef.current = images;
+        if (images.some(Boolean)) {
+          setFrames(asset.frames);
+          const next = computeScrubFrame(
+            previewRatioRef.current,
+            asset.frames.length,
+            meta.invertSpin
+          );
+          setPreviewIdx(next.frameIdx);
+          setPreviewDeg(next.angleDeg);
+        }
       }
     } finally {
       loadingRef.current = false;
@@ -81,9 +106,10 @@ const ScrubCard: React.FC<{
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!frames?.length) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(0.999, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    previewRatioRef.current = ratio;
+    if (!frames?.length) return;
     const next = computeScrubFrame(ratio, frames.length, meta.invertSpin);
     setPreviewIdx(next.frameIdx);
     setPreviewDeg(next.angleDeg);
@@ -110,6 +136,7 @@ const ScrubCard: React.FC<{
         }}
         onMouseLeave={() => {
           setHovering(false);
+          previewRatioRef.current = 0;
           setPreviewIdx(0);
           setPreviewDeg(0);
         }}
@@ -121,7 +148,8 @@ const ScrubCard: React.FC<{
           src={displaySrc}
           alt={displayName}
           className="w-full h-full object-contain bg-white"
-          loading="lazy"
+          loading="eager"
+          decoding="sync"
         />
 
         {/* Top badges */}
